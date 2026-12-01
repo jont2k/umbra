@@ -1,0 +1,264 @@
+-- The Devourer: arena boss. All attacks show a telegraph (self.teles) before going live (t.on = true).
+local U = require "src.util"
+
+local Boss = {}
+Boss.__index = Boss
+local TAU = math.pi * 2
+
+function Boss.new(game)
+  local L = game.level
+  local n = #game.playerList
+  local b = setmetatable({}, Boss)
+  b.x, b.y, b.r = L.bossX, -100, 62
+  b.homeY = L.bossY
+  b.maxHp = math.floor(1600 * (1 + 0.7 * (n - 1)))
+  b.hp = b.maxHp
+  b.state, b.t, b.phase, b.wave = "intro", 2.2, 1, 1
+  b.teles = {}
+  b.anim, b.flash, b.vy = 0, 0, 0
+  return b
+end
+
+function Boss.fromSnap(r)
+  local b = setmetatable({r = 62, anim = 0, flash = 0, teles = {}}, Boss)
+  b:applySnap(r)
+  return b
+end
+
+function Boss:applySnap(r)
+  if self.hp and r.h < self.hp then self.flash = 0.08 end
+  self.x, self.y, self.hp, self.maxHp = r.x, r.y, r.h, r.m
+  self.state, self.phase, self.teles = r.s or "idle", r.ph or 1, r.tl or {}
+end
+
+function Boss:snap()
+  return {x = self.x, y = self.y, h = self.hp, m = self.maxHp, s = self.state, ph = self.phase, tl = self.teles}
+end
+
+function Boss:vulnerable() return self.state ~= "intro" and self.state ~= "dying" and self.hp > 0 end
+
+function Boss:toIdle()
+  self.state = "idle"
+  self.t = (self.phase == 2 and 0.5 or 0.95) + love.math.random() * 0.5
+  self.teles, self.dur = {}, nil
+end
+
+function Boss:setupBarrage()
+  local n = self.phase == 2 and 16 or 12
+  local off = love.math.random() * TAU
+  self.teles = {}
+  for i = 1, n do
+    local a = off + (i - 1) / n * TAU
+    self.teles[i] = {k = "circle", x = self.x + math.cos(a) * (self.r + 26), y = self.y + math.sin(a) * (self.r + 26), r = 10, p = 0, a = a}
+  end
+end
+
+function Boss:setupErupt(game, parity)
+  local L = game.level
+  self.teles = {}
+  local i, seg = 0, 96
+  for x = L.arenaX, L.arenaEndX - 1, seg do
+    if i % 2 == parity then
+      self.teles[#self.teles + 1] = {k = "rect", x = x, y = L.arenaY - 120, w = math.min(seg, L.arenaEndX - x), h = 120, p = 0}
+    end
+    i = i + 1
+  end
+end
+
+function Boss:chooseAttack(game)
+  local L = game.level
+  local pool = {"beam", "slam", "barrage", "erupt"}
+  if #game.enemies < 3 then pool[#pool + 1] = "summon" end
+  local pick
+  for _ = 1, 6 do
+    pick = pool[love.math.random(1, #pool)]
+    if pick ~= self.last then break end
+  end
+  self.last = pick
+  local target = game:randomAlivePlayer()
+  if not target then self:toIdle(); return end
+  local k = self.phase == 2 and 0.78 or 1
+
+  if pick == "beam" then
+    local base = U.atan2(target:cy() - self.y, target:cx() - self.x)
+    local n = self.phase == 2 and 5 or 3
+    self.teles = {}
+    for i = 1, n do
+      local a = base + (i - (n + 1) / 2) * 0.34
+      local ex, ey = L:raycast(self.x, self.y, a, 1700)
+      self.teles[i] = {k = "line", x1 = self.x, y1 = self.y, x2 = ex, y2 = ey, w = 26, p = 0}
+    end
+    self.state, self.t, self.dur = "beamTele", 1.05 * k, 1.05 * k
+  elseif pick == "slam" then
+    self.target = target.id
+    self.state, self.t, self.dur = "slamTrack", 0.7, nil
+  elseif pick == "barrage" then
+    self.wave = 1
+    self:setupBarrage()
+    self.state, self.t, self.dur = "barrageTele", 0.85 * k, 0.85 * k
+  elseif pick == "erupt" then
+    self.wave = 1
+    self.parity = love.math.random(0, 1)
+    self:setupErupt(game, self.parity)
+    self.state, self.t, self.dur = "eruptTele", 1.15 * k, 1.15 * k
+  elseif pick == "summon" then
+    self.teles = {}
+    for i = 1, (self.phase == 2 and 3 or 2) do
+      self.teles[i] = {k = "circle", x = love.math.random(L.arenaX + 120, L.arenaEndX - 120), y = L.arenaY - 24, r = 32, p = 0}
+    end
+    self.state, self.t, self.dur = "summonTele", 1.0, 1.0
+  end
+end
+
+function Boss:update(dt, game)
+  local L = game.level
+  self.anim = self.anim + dt
+  self.flash = math.max(0, self.flash - dt)
+  self.t = self.t - dt
+  if self.phase == 1 and self.hp <= self.maxHp * 0.5 and self.state ~= "dying" then
+    self.phase = 2
+    game:fxEvent({k = "shake", a = 14})
+    game:fxEvent({k = "banner", text = "The Devourer is enraged!"})
+  end
+  if self.dur then
+    local p = U.clamp(1 - self.t / self.dur, 0, 1)
+    for _, t in ipairs(self.teles) do if not t.on then t.p = p end end
+  end
+  local st = self.state
+
+  if st == "intro" then
+    self.y = U.lerp(self.y, self.homeY, math.min(1, dt * 2))
+    if self.t <= 0 then self:toIdle() end
+
+  elseif st == "idle" then
+    local p = game:nearestPlayer(self.x, self.y, 99999)
+    local tx = U.clamp(p and p:cx() or self.x, L.arenaX + 160, L.arenaEndX - 160)
+    self.x = U.approach(self.x, tx, 110 * dt)
+    self.y = U.approach(self.y, self.homeY + math.sin(self.anim * 1.6) * 24, 90 * dt)
+    if self.t <= 0 then self:chooseAttack(game) end
+
+  elseif st == "beamTele" then
+    if self.t <= 0 then
+      for _, t in ipairs(self.teles) do t.on = true end
+      self.state, self.t, self.dur = "beamFire", 0.45, nil
+      game:fxEvent({k = "shake", a = 6})
+    end
+  elseif st == "beamFire" then
+    for _, t in ipairs(self.teles) do game:hurtPlayersNearSegment(t.x1, t.y1, t.x2, t.y2, t.w * 0.5, 22) end
+    if self.t <= 0 then self:toIdle() end
+
+  elseif st == "slamTrack" then
+    local p = game:playerById(self.target)
+    if p and p.alive then self.x = U.approach(self.x, U.clamp(p:cx(), L.arenaX + 80, L.arenaEndX - 80), 520 * dt) end
+    self.teles = {{k = "rect", x = self.x - self.r, y = self.y + self.r, w = self.r * 2, h = L.arenaY - (self.y + self.r), p = 0.1}}
+    if self.t <= 0 then
+      self.state, self.t, self.dur = "slamTele", 0.7 * (self.phase == 2 and 0.78 or 1), nil
+      self.slamDur = self.t
+      self.teles[1].lock = true
+    end
+  elseif st == "slamTele" then
+    self.teles[1].p = U.clamp(1 - self.t / self.slamDur, 0, 1)
+    if self.t <= 0 then self.state, self.vy, self.teles = "slamDrop", 0, {} end
+  elseif st == "slamDrop" then
+    self.vy = self.vy + 4200 * dt
+    self.y = self.y + self.vy * dt
+    game:hurtPlayersInRect(self.x - self.r, self.y - self.r, self.r * 2, self.r * 2, 30)
+    if self.y + self.r >= L.arenaY then
+      self.y = L.arenaY - self.r
+      game:fxEvent({k = "shake", a = 16})
+      game:fxEvent({k = "boom", x = self.x, y = L.arenaY, r = 160})
+      if self.phase == 2 then
+        game:spawnEnemyShot(self.x - self.r, L.arenaY - 16, math.pi, 300, 16, 14)
+        game:spawnEnemyShot(self.x + self.r, L.arenaY - 16, 0, 300, 16, 14)
+      end
+      self.state, self.t = "slamRecover", 1.0
+    end
+  elseif st == "slamRecover" then
+    if self.t < 0.65 then self.y = U.lerp(self.y, self.homeY, math.min(1, dt * 4)) end
+    if self.t <= 0 then self:toIdle() end
+
+  elseif st == "barrageTele" then
+    if self.t <= 0 then
+      for _, t in ipairs(self.teles) do game:spawnEnemyShot(t.x, t.y, t.a, 230, 12, 9) end
+      if self.phase == 2 and self.wave == 1 then
+        self.wave = 2
+        self:setupBarrage()
+        self.t, self.dur = 0.55, 0.55
+      else
+        self:toIdle()
+      end
+    end
+
+  elseif st == "eruptTele" then
+    if self.t <= 0 then
+      for _, t in ipairs(self.teles) do t.on = true end
+      self.state, self.t, self.dur = "eruptOn", 0.5, nil
+      game:fxEvent({k = "shake", a = 8})
+    end
+  elseif st == "eruptOn" then
+    for _, t in ipairs(self.teles) do game:hurtPlayersInRect(t.x, t.y, t.w, t.h, 22) end
+    if self.t <= 0 then
+      if self.phase == 2 and self.wave == 1 then
+        self.wave = 2
+        self:setupErupt(game, 1 - self.parity)
+        self.state, self.t, self.dur = "eruptTele", 0.75, 0.75
+      else
+        self:toIdle()
+      end
+    end
+
+  elseif st == "summonTele" then
+    if self.t <= 0 then
+      for _, t in ipairs(self.teles) do game:spawnEnemy("crawler", t.x, L.arenaY) end
+      self:toIdle()
+    end
+
+  elseif st == "dying" then
+    self.y = self.y + 20 * dt
+    if love.math.random() < dt * 10 then
+      game:fxEvent({k = "boom", x = self.x + love.math.random(-60, 60), y = self.y + love.math.random(-60, 60), r = 70})
+    end
+    if self.t <= 0 then game:endGame("win") end
+  end
+end
+
+function Boss:draw(game, time)
+  local g = love.graphics
+  local x, y, r = self.x, self.y, self.r
+  local rage = self.phase == 2
+  local dying = self.state == "dying"
+  if dying and math.floor(time * 16) % 2 == 0 then return end
+  g.setColor(rage and 0.5 or 0.3, 0.05, rage and 0.15 or 0.5, 0.22)
+  g.circle("fill", x, y, r + 28 + math.sin(time * 4) * 6)
+  g.setLineWidth(9)
+  for i = 1, 12 do
+    local a = i / 12 * TAU + time * 0.5
+    local wob = math.sin(time * 3 + i * 1.7) * 0.35
+    local len = r + 42 + math.sin(time * 2.3 + i) * 18
+    g.setColor(0.07, 0.0, 0.1)
+    g.line(x + math.cos(a) * r * 0.7, y + math.sin(a) * r * 0.7, x + math.cos(a + wob) * len, y + math.sin(a + wob) * len)
+  end
+  g.setLineWidth(1)
+  g.setColor(0.04, 0.0, 0.07)
+  g.circle("fill", x, y, r)
+  g.setLineWidth(3)
+  g.setColor(rage and 0.95 or 0.6, 0.2, rage and 0.3 or 0.95)
+  g.circle("line", x, y, r)
+  g.setLineWidth(1)
+  local p = game:nearestPlayer(x, y, 99999)
+  local ea = p and U.atan2(p:cy() - y, p:cx() - x) or math.pi / 2
+  local charging = self.state and self.state:find("Tele") ~= nil
+  local open = 0.38 + (charging and 0.08 or 0) + math.sin(time * 2) * 0.03
+  g.setColor(0.95, 0.85, 0.9)
+  g.ellipse("fill", x, y, r * 0.56, r * open)
+  g.setColor(charging and 1 or 0.75, 0.1, 0.2)
+  g.circle("fill", x + math.cos(ea) * r * 0.2, y + math.sin(ea) * r * 0.12, r * 0.22)
+  g.setColor(0, 0, 0)
+  g.circle("fill", x + math.cos(ea) * r * 0.24, y + math.sin(ea) * r * 0.14, r * 0.1)
+  if self.flash > 0 then
+    g.setColor(1, 1, 1, 0.55)
+    g.circle("fill", x, y, r)
+  end
+end
+
+return Boss
