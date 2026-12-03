@@ -10,7 +10,8 @@ function Boss.new(game)
   local n = #game.playerList
   local b = setmetatable({}, Boss)
   b.x, b.y, b.r = L.bossX, -100, 62
-  b.homeY = L.bossY
+  b.isBoss = true
+  b.homeY = L.arenaY - 250 -- low enough that jump attacks connect
   b.maxHp = math.floor(1600 * (1 + 0.7 * (n - 1)))
   b.hp = b.maxHp
   b.state, b.t, b.phase, b.wave = "intro", 2.2, 1, 1
@@ -36,6 +37,15 @@ function Boss:snap()
 end
 
 function Boss:vulnerable() return self.state ~= "intro" and self.state ~= "dying" and self.hp > 0 end
+
+-- Parrying the slam knocks the Devourer to the floor, dazed and taking extra damage.
+function Boss:stagger(game)
+  local L = game.level
+  self.state, self.t, self.dur, self.teles, self.vy = "stagger", 2.4, nil, {}, 0
+  self.y = L.arenaY - self.r
+  game:fxEvent({k = "banner", text = "Staggered! Strike now!"})
+  game:fxEvent({k = "shake", a = 12})
+end
 
 function Boss:toIdle()
   self.state = "idle"
@@ -144,7 +154,7 @@ function Boss:update(dt, game)
       game:fxEvent({k = "shake", a = 6})
     end
   elseif st == "beamFire" then
-    for _, t in ipairs(self.teles) do game:hurtPlayersNearSegment(t.x1, t.y1, t.x2, t.y2, t.w * 0.5, 22) end
+    for _, t in ipairs(self.teles) do game:hurtPlayersNearSegment(t.x1, t.y1, t.x2, t.y2, t.w * 0.5, 22, self) end
     if self.t <= 0 then self:toIdle() end
 
   elseif st == "slamTrack" then
@@ -162,7 +172,8 @@ function Boss:update(dt, game)
   elseif st == "slamDrop" then
     self.vy = self.vy + 4200 * dt
     self.y = self.y + self.vy * dt
-    game:hurtPlayersInRect(self.x - self.r, self.y - self.r, self.r * 2, self.r * 2, 30)
+    game:hurtPlayersInRect(self.x - self.r, self.y - self.r, self.r * 2, self.r * 2, 30, self)
+    if self.state ~= "slamDrop" then return end
     if self.y + self.r >= L.arenaY then
       self.y = L.arenaY - self.r
       game:fxEvent({k = "shake", a = 16})
@@ -171,10 +182,12 @@ function Boss:update(dt, game)
         game:spawnEnemyShot(self.x - self.r, L.arenaY - 16, math.pi, 300, 16, 14)
         game:spawnEnemyShot(self.x + self.r, L.arenaY - 16, 0, 300, 16, 14)
       end
-      self.state, self.t = "slamRecover", 1.0
+      self.state, self.t = "slamRecover", 1.3 -- rests on the floor: a window to punish
     end
+  elseif st == "stagger" then
+    if self.t <= 0 then self.state, self.t = "slamRecover", 0.6 end
   elseif st == "slamRecover" then
-    if self.t < 0.65 then self.y = U.lerp(self.y, self.homeY, math.min(1, dt * 4)) end
+    if self.t < 0.6 then self.y = U.lerp(self.y, self.homeY, math.min(1, dt * 4)) end
     if self.t <= 0 then self:toIdle() end
 
   elseif st == "barrageTele" then
@@ -196,7 +209,7 @@ function Boss:update(dt, game)
       game:fxEvent({k = "shake", a = 8})
     end
   elseif st == "eruptOn" then
-    for _, t in ipairs(self.teles) do game:hurtPlayersInRect(t.x, t.y, t.w, t.h, 22) end
+    for _, t in ipairs(self.teles) do game:hurtPlayersInRect(t.x, t.y, t.w, t.h, 22, self) end
     if self.t <= 0 then
       if self.phase == 2 and self.wave == 1 then
         self.wave = 2
@@ -226,37 +239,57 @@ function Boss:draw(game, time)
   local g = love.graphics
   local x, y, r = self.x, self.y, self.r
   local rage = self.phase == 2
-  local dying = self.state == "dying"
-  if dying and math.floor(time * 16) % 2 == 0 then return end
-  g.setColor(rage and 0.5 or 0.3, 0.05, rage and 0.15 or 0.5, 0.22)
-  g.circle("fill", x, y, r + 28 + math.sin(time * 4) * 6)
-  g.setLineWidth(9)
-  for i = 1, 12 do
-    local a = i / 12 * TAU + time * 0.5
-    local wob = math.sin(time * 3 + i * 1.7) * 0.35
-    local len = r + 42 + math.sin(time * 2.3 + i) * 18
-    g.setColor(0.07, 0.0, 0.1)
-    g.line(x + math.cos(a) * r * 0.7, y + math.sin(a) * r * 0.7, x + math.cos(a + wob) * len, y + math.sin(a + wob) * len)
+  if self.state == "dying" and math.floor(time * 16) % 2 == 0 then return end
+  local gold = rage and {0.85, 0.22, 0.12} or {0.88, 0.68, 0.26}
+  -- gilded corona (like a painted sun-burst halo)
+  g.setBlendMode("add")
+  g.setColor(gold[1] * 0.12, gold[2] * 0.1, gold[3] * 0.06)
+  g.circle("fill", x, y, r + 22 + math.sin(time * 3) * 4)
+  g.setBlendMode("alpha")
+  local rays = 24
+  for i = 1, rays do
+    local a = i / rays * TAU + time * (rage and 0.6 or 0.3)
+    local long = (i % 2 == 0) and 34 or 20
+    local len = r + long + math.sin(time * 4 + i) * 5
+    local wd = 0.09
+    g.setColor(gold[1], gold[2], gold[3], 0.95)
+    g.polygon("fill", x + math.cos(a - wd) * (r - 2), y + math.sin(a - wd) * (r - 2),
+                      x + math.cos(a) * len, y + math.sin(a) * len,
+                      x + math.cos(a + wd) * (r - 2), y + math.sin(a + wd) * (r - 2))
   end
-  g.setLineWidth(1)
-  g.setColor(0.04, 0.0, 0.07)
+  -- the black sun
+  g.setColor(0.03, 0.02, 0.02)
   g.circle("fill", x, y, r)
-  g.setLineWidth(3)
-  g.setColor(rage and 0.95 or 0.6, 0.2, rage and 0.3 or 0.95)
+  g.setLineWidth(4)
+  g.setColor(gold)
   g.circle("line", x, y, r)
   g.setLineWidth(1)
+  g.setColor(gold[1], gold[2], gold[3], 0.5)
+  g.circle("line", x, y, r - 8)
+  -- eye
   local p = game:nearestPlayer(x, y, 99999)
   local ea = p and U.atan2(p:cy() - y, p:cx() - x) or math.pi / 2
   local charging = self.state and self.state:find("Tele") ~= nil
-  local open = 0.38 + (charging and 0.08 or 0) + math.sin(time * 2) * 0.03
-  g.setColor(0.95, 0.85, 0.9)
+  local dazed = self.state == "stagger"
+  local open = dazed and 0.08 or (0.36 + (charging and 0.08 or 0) + math.sin(time * 2) * 0.03)
+  g.setColor(0.95, 0.9, 0.78)
   g.ellipse("fill", x, y, r * 0.56, r * open)
-  g.setColor(charging and 1 or 0.75, 0.1, 0.2)
-  g.circle("fill", x + math.cos(ea) * r * 0.2, y + math.sin(ea) * r * 0.12, r * 0.22)
-  g.setColor(0, 0, 0)
-  g.circle("fill", x + math.cos(ea) * r * 0.24, y + math.sin(ea) * r * 0.14, r * 0.1)
+  if not dazed then
+    g.setColor(charging and 0.85 or 0.6, 0.12, 0.08)
+    g.circle("fill", x + math.cos(ea) * r * 0.2, y + math.sin(ea) * r * 0.12, r * 0.22)
+    g.setColor(gold)
+    g.circle("line", x + math.cos(ea) * r * 0.2, y + math.sin(ea) * r * 0.12, r * 0.22)
+    g.setColor(0, 0, 0)
+    g.circle("fill", x + math.cos(ea) * r * 0.24, y + math.sin(ea) * r * 0.14, r * 0.1)
+  else
+    g.setColor(1, 0.85, 0.35)
+    for i = 0, 3 do
+      local a = time * 4 + i * 1.57
+      g.circle("fill", x + math.cos(a) * (r + 10), y - r - 6 + math.sin(a) * 6, 4)
+    end
+  end
   if self.flash > 0 then
-    g.setColor(1, 1, 1, 0.55)
+    g.setColor(1, 1, 1, 0.5)
     g.circle("fill", x, y, r)
   end
 end

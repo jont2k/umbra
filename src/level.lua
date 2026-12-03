@@ -199,13 +199,18 @@ function Level.generate(seed)
   L.bossY = 6 * T
   L.gateClosed = false
 
-  -- Background silhouettes (two parallax layers)
-  local bx = -100
-  local far = L.W * T * 0.5 + 1500
+  -- Background skyline (two parallax layers): domes, campanili, tiled roofs, cypresses
+  local kinds = {"roof", "roof", "tower", "dome", "cypress", "cypress", "campanile"}
+  local bx, far = -100, L.W * T * 0.5 + 1500
   while bx < far do
-    local p = rng:random() < 0.5 and 0.2 or 0.45
-    L.decor[#L.decor + 1] = {x = bx, w = rng:random(30, 90), h = rng:random(80, p == 0.2 and 360 or 240), p = p, lit = rng:random() < 0.3}
-    bx = bx + rng:random(40, 120)
+    local p = rng:random() < 0.5 and 0.15 or 0.4
+    local kind = kinds[rng:random(1, #kinds)]
+    local w, h = rng:random(40, 100), rng:random(70, p < 0.3 and 260 or 200)
+    if kind == "dome" then w, h = rng:random(90, 150), rng:random(140, 230)
+    elseif kind == "cypress" then w, h = rng:random(14, 22), rng:random(60, 130)
+    elseif kind == "campanile" or kind == "tower" then w, h = rng:random(24, 40), rng:random(170, 300) end
+    L.decor[#L.decor + 1] = {x = bx, w = w, h = h, p = p, kind = kind, lit = rng:random() < 0.4}
+    bx = bx + rng:random(30, 110)
   end
   table.sort(L.decor, function(a, b) return a.p < b.p end)
   return L

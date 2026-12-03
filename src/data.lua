@@ -1,53 +1,79 @@
--- All tunable game content lives here: weapons, skills, perks, enemies.
+-- All tunable game content: blades, skills, virtues (boons), enemies, palette.
 local D = {}
 
+-- Player doublet colors: lapis, crimson, verdigris, tyrian purple
 D.playerColors = {
-  {0.45, 0.85, 1.0},
-  {1.0, 0.62, 0.3},
-  {0.6, 1.0, 0.5},
-  {1.0, 0.5, 0.85},
+  {0.22, 0.38, 0.72},
+  {0.70, 0.16, 0.18},
+  {0.22, 0.52, 0.36},
+  {0.56, 0.30, 0.62},
 }
 
--- dmg per projectile, rate = seconds between shots, count = projectiles per shot
+-- Melee weapons. dmg per hit, rate = seconds between swings, reach in px, arc in radians.
+-- combo = hits in a chain; the last hit is a finisher (x finisher dmg, wider arc, more knockback).
 D.weapons = {
-  pistol  = {name = "Lantern Pistol", dmg = 12, rate = 0.26, speed = 950, spread = 0.03, count = 1, life = 0.9, size = 4, color = {1, 0.95, 0.6}},
-  shotgun = {name = "Scattergun", dmg = 8, rate = 0.8, speed = 820, spread = 0.30, count = 7, life = 0.36, size = 3, ammo = 26, recoil = 160, color = {1, 0.65, 0.3}},
-  smg     = {name = "Ember SMG", dmg = 6, rate = 0.075, speed = 1000, spread = 0.12, count = 1, life = 0.7, size = 3, ammo = 160, color = {1, 0.8, 0.25}},
-  rail    = {name = "Lightspear", dmg = 60, rate = 1.05, speed = 2300, spread = 0, count = 1, life = 0.6, size = 5, ammo = 14, pierce = 99, trail = true, recoil = 100, color = {0.6, 0.9, 1}},
-  grenade = {name = "Flare Launcher", dmg = 34, rate = 0.85, speed = 640, spread = 0.02, count = 1, life = 1.6, size = 6, ammo = 18, gravity = 1100, explode = 85, color = {1, 0.4, 0.2}},
-  bouncer = {name = "Prism Ricochet", dmg = 15, rate = 0.32, speed = 860, spread = 0.04, count = 1, life = 1.6, size = 4, ammo = 70, bounces = 3, color = {0.7, 1, 0.6}},
+  spada    = {name = "Spada", desc = "Balanced arming sword. 3-hit combo.",
+              dmg = 14, rate = 0.32, reach = 64, arc = 1.8, combo = 3, finisher = 1.8, knock = 220, lunge = 140, len = 30},
+  stocco   = {name = "Stocco Rapier", desc = "Quick, long thrusts. Ripostes deal triple damage.",
+              dmg = 11, rate = 0.2, reach = 100, arc = 0.6, combo = 2, finisher = 1.5, knock = 100, lunge = 230, len = 40, thrust = true, riposte = 3},
+  spadone  = {name = "Spadone", desc = "Two-handed greatsword. Slow, huge arc, heavy knockback.",
+              dmg = 32, rate = 0.66, reach = 94, arc = 2.7, combo = 2, finisher = 1.5, knock = 440, lunge = 60, len = 46, slow = 0.55},
+  alabarda = {name = "Alabarda", desc = "Halberd. Sweeping chops from a safe distance.",
+              dmg = 21, rate = 0.48, reach = 116, arc = 1.3, combo = 3, finisher = 1.6, knock = 280, lunge = 80, len = 54, pole = true},
+  stiletti = {name = "Twin Stiletti", desc = "Lightning-fast daggers. 4-hit combo.",
+              dmg = 7, rate = 0.12, reach = 46, arc = 2.0, combo = 4, finisher = 2.2, knock = 70, lunge = 100, len = 16, twin = true},
+  mazza    = {name = "Mazza", desc = "War hammer. Its finisher cracks the ground around you.",
+              dmg = 27, rate = 0.6, reach = 68, arc = 1.9, combo = 2, finisher = 1.4, knock = 360, lunge = 40, len = 34, quake = 96},
 }
-D.weaponPool = {"shotgun", "smg", "rail", "grenade", "bouncer"}
+D.weaponPool = {"stocco", "spadone", "alabarda", "stiletti", "mazza"}
 
--- Active skill (right mouse / Shift). One slot; picking up a skill orb swaps it.
+-- Projectiles a player can own (wheellock shot skill, parried missiles thrown back).
+D.bolts = {
+  shot    = {dmg = 40, speed = 1500, life = 0.7, size = 4, pierce = 2, trail = true, color = {1, 0.85, 0.5}},
+  reflect = {dmg = 30, speed = 950, life = 1.2, size = 7, pierce = 1, color = {1, 0.85, 0.35}},
+}
+
+-- Parry (right mouse): a short window that negates a hit, stuns the attacker and throws missiles back.
+D.parry = {window = 0.2, cd = 0.55, stun = 1.8, riposteTime = 1.2, riposteMul = 2}
+
+-- Active skill (Shift / E). One slot; picking up a relic swaps it.
 D.skills = {
-  dash       = {name = "Shadowstep", cd = 1.2, desc = "Dash toward the cursor, invulnerable mid-dash"},
-  shield     = {name = "Radiant Shield", cd = 9, dur = 1.6, desc = "Brief invulnerability bubble"},
-  flare      = {name = "Sunburst", cd = 16, desc = "Shove the darkness back, stun nearby enemies"},
-  blink      = {name = "Blink", cd = 4, range = 260, desc = "Teleport toward the cursor"},
-  overcharge = {name = "Overcharge", cd = 14, dur = 4, desc = "Double fire rate for 4s"},
+  passo      = {name = "Passo Lungo", cd = 1.1, desc = "Lunging dash toward the cursor, untouchable mid-dash"},
+  aegis      = {name = "Aegis", cd = 9, dur = 1.6, desc = "A gilded ward makes you invulnerable"},
+  lux        = {name = "Lux", cd = 16, desc = "Burst of holy light: shove the darkness back, stun foes"},
+  fumo       = {name = "Fumo", cd = 4, range = 260, desc = "Vanish in smoke and reappear at the cursor"},
+  furia      = {name = "Furia", cd = 14, dur = 4, desc = "Swing 80% faster for 4 seconds"},
+  archibugio = {name = "Archibugio", cd = 2.5, desc = "Fire a piercing wheellock shot"},
 }
-D.skillPool = {"dash", "shield", "flare", "blink", "overcharge"}
+D.skillPool = {"passo", "aegis", "lux", "fumo", "furia", "archibugio"}
 
--- Passive boons offered at shrines (pick 1 of 3).
+-- Virtues offered at altars (pick 1 of 3).
 D.perks = {
-  {id = "vital",   name = "Vital Flame",    short = "HP+",   desc = "+25 max HP and heal fully"},
-  {id = "power",   name = "Kindled Rounds", short = "DMG+",  desc = "+20% damage"},
-  {id = "haste",   name = "Quick Trigger",  short = "RATE+", desc = "+15% fire rate"},
-  {id = "jump",    name = "Feather Soul",   short = "JUMP+", desc = "+1 mid-air jump"},
-  {id = "pierce",  name = "Piercing Light", short = "PIERCE",desc = "Shots pass through +1 enemy"},
-  {id = "leech",   name = "Soul Leech",     short = "LEECH", desc = "Heal 4 HP per kill"},
-  {id = "swift",   name = "Swiftfoot",      short = "SPD+",  desc = "+12% move speed"},
-  {id = "focus",   name = "Focus",          short = "CD-",   desc = "-20% skill cooldown"},
-  {id = "lantern", name = "Lantern Heart",  short = "WARD",  desc = "Take 40% less damage from the darkness"},
-  {id = "ammo",    name = "Deep Pockets",   short = "AMMO+", desc = "+50% ammo from weapons, refill current"},
+  {id = "vital",   name = "Fortitudo",   short = "FORT", desc = "+25 max HP and heal fully"},
+  {id = "power",   name = "Ira",         short = "IRA",  desc = "+20% damage"},
+  {id = "haste",   name = "Celeritas",   short = "CEL",  desc = "+15% attack speed"},
+  {id = "jump",    name = "Levitas",     short = "LEV",  desc = "+1 mid-air jump"},
+  {id = "reach",   name = "Longa Manus", short = "LONG", desc = "+20% weapon reach"},
+  {id = "leech",   name = "Sanguis",     short = "SANG", desc = "Heal 4 HP per kill"},
+  {id = "swift",   name = "Velocitas",   short = "VEL",  desc = "+12% move speed"},
+  {id = "focus",   name = "Prudentia",   short = "PRUD", desc = "-20% skill cooldown"},
+  {id = "lantern", name = "Lumen",       short = "LUM",  desc = "Take 40% less damage from the darkness"},
+  {id = "parry",   name = "Constantia",  short = "CONS", desc = "+50% parry window; each parry heals 6 HP"},
 }
 
+-- Internal kind keys stay short; names are what the player sees.
 D.enemies = {
-  crawler = {name = "Crawler", hp = 30,  w = 26, h = 20},
-  spitter = {name = "Spitter", hp = 40,  w = 24, h = 32},
-  shade   = {name = "Shade",   hp = 34,  w = 28, h = 28},
-  brute   = {name = "Brute",   hp = 150, w = 40, h = 46},
+  crawler = {name = "Ombra Hound",   hp = 30,  w = 30, h = 20},
+  spitter = {name = "Plague Doctor", hp = 40,  w = 22, h = 34},
+  shade   = {name = "Gargoyle",      hp = 36,  w = 30, h = 28},
+  brute   = {name = "Landsknecht",   hp = 150, w = 38, h = 48, heavy = true},
 }
+
+-- Shared palette
+D.ink = {0.22, 0.14, 0.08}
+D.parchment = {0.93, 0.86, 0.70}
+D.gold = {0.80, 0.62, 0.24}
+D.crimson = {0.66, 0.10, 0.12}
+D.lapis = {0.20, 0.30, 0.62}
 
 return D

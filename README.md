@@ -1,9 +1,11 @@
-# UMBRA — Outrun the Dark
+# UMBRA — Fuge Tenebras
 
-A roguelike platformer written in Lua for [LÖVE 11.x](https://love2d.org).
-A wall of darkness is consuming the world from the left. Run right through a freshly generated level, grab weapons, skills and shrine boons, then kill **the Devourer** at the end. You can play solo or in online co-op with up to 4 players.
+A melee roguelike platformer set in a painted Renaissance Italy, written in Lua for [LÖVE 11.x](https://love2d.org).
+A wall of darkness is swallowing the world from the left. Run right across the rooftops and ramparts with blade in hand, parry what the shadows throw at you, and slay **Il Divoratore**, the black sun, at the end. Play solo or in online co-op with up to 4 players.
 
 **Play in your browser:** https://jont2k.github.io/umbra/ (singleplayer)
+
+Fonts: [Cinzel](https://github.com/googlefonts/cinzel) and [EB Garamond](https://github.com/octaviopardo/EBGaramond12), both under the SIL Open Font License.
 
 ## Run it on desktop (needed for co-op)
 
@@ -16,7 +18,7 @@ A wall of darkness is consuming the world from the left. Run right through a fre
 ## Build the web version
 
 ```
-zip -9 -r umbra.love main.lua conf.lua src
+zip -9 -r umbra.love main.lua conf.lua src assets
 npx love.js -c -t "UMBRA" -m 67108864 umbra.love web
 ```
 `-c` (compatibility mode) is needed for GitHub Pages, because Pages can't send the headers that the threaded build requires. Online co-op is desktop-only, since browsers can't open raw UDP sockets.
@@ -27,28 +29,48 @@ npx love.js -c -t "UMBRA" -m 67108864 umbra.love web
 |---|---|
 | A / D | Move |
 | W (or Space) | Jump; hold for a higher jump |
-| S | Drop through platforms / fast-fall |
-| Mouse | Aim |
-| Left click | Shoot |
-| Right click (or Shift) | Use your active skill |
-| Q / mouse wheel / 1–2 | Swap between the pistol and your special weapon |
-| 1 / 2 / 3 or click | Pick a boon at a shrine |
+| S | Drop through scaffolds / fast-fall |
+| Mouse | Aim your blade |
+| Left click (hold) | Strike; chain hits into a combo that ends in a finisher |
+| Right click (or F) | Parry |
+| Shift (or E) | Use your relic skill |
+| 1 / 2 / 3 or click | Choose a virtue at an altar |
 | Esc | Pause / menu |
 
-## How a run works
+## Combat
 
-- **The darkness** starts behind you and speeds up over time. It also rushes forward if you dawdle. Standing in it drains HP fast. Enemies it catches are consumed.
-- **Levels** are generated from a seed: gaps, steps, platform bridges over pits, cover blocks and floating ledges. Every run is different. Falling into a pit costs 15 HP and puts you back on solid ground.
-- **Weapons** come from glowing crates. The Lantern Pistol is infinite; special weapons have ammo and drop back to the pistol when empty.
-  - Scattergun (7-pellet spread, recoil), Ember SMG (fast), Lightspear (pierces everything), Flare Launcher (arcing explosive), Prism Ricochet (bounces off walls 3×)
-- **Skills** come from blue orbs, one active slot: Shadowstep dash (i-frames), Radiant Shield, Sunburst (shoves the darkness back and stuns enemies), Blink, Overcharge (double fire rate).
-- **Shrines** (golden flames) heal 30% and offer 1 of 3 boons: +max HP, +damage, +fire rate, extra air jump, piercing, life-steal, speed, cooldown reduction, darkness resistance, more ammo.
-- **Enemies always telegraph their attacks.** Red zones and lines show where an attack will land, fill up as it charges, and flash once they're locked in:
-  - **Crawler**: a red lane shows its lunge path.
-  - **Spitter**: a laser sight tracks you, then locks and flashes before it fires.
-  - **Shade**: paints a strike column under you, then smites it.
-  - **Brute**: raises its fists while a shockwave zone appears on the ground both sides. Jump over it.
-- **The Devourer** (boss) cycles through beam volleys, a tracking slam, orb barrages, floor eruptions and summons. At 50% HP it enrages: faster wind-ups, more beams, double waves, and shockwaves from its slam.
+- **Combos:** every blade has a combo chain (shown as dots in the HUD). The last hit is a **finisher**: more damage, a wider arc, bigger knockback, and it staggers light foes.
+- **Parry (RMB/F):** a short guard window. A hit that lands during it is negated, and:
+  - melee attackers (hounds, Landsknechts, gargoyle strikes) are **stunned**;
+  - missiles are **thrown back** at your enemies;
+  - parrying Il Divoratore's slam knocks it to the floor, **staggered** and taking +50% damage.
+  A successful parry resets your parry and readies a **riposte**: your next strike deals double damage.
+- **Stunned foes** take double damage (triple with the rapier).
+- **Swings cut missiles** out of the air.
+- **Downward strikes** in mid-air bounce you off whatever you hit (pogo).
+
+### Blades (found on the ground; picking one up drops your current blade)
+| Blade | Style |
+|---|---|
+| Spada | Balanced arming sword, 3-hit combo (starting weapon) |
+| Stocco Rapier | Fast, long, narrow thrusts; triple-damage ripostes |
+| Spadone | Two-handed greatsword: slow, huge arc, heavy knockback |
+| Alabarda | Halberd: longest reach, sweeping chops |
+| Twin Stiletti | Very fast daggers, 4-hit combo |
+| Mazza | War hammer; its finisher cracks the ground in a shockwave |
+
+### Relic skills (one slot)
+Passo Lungo (dash), Aegis (invulnerability), Lux (shoves the darkness back and stuns foes), Fumo (smoke teleport), Furia (attack speed), Archibugio (piercing wheellock shot).
+
+### Virtues (pick 1 of 3 at each altar; altars also heal 30%)
+Fortitudo (+max HP), Ira (+damage), Celeritas (+attack speed), Levitas (+air jump), Longa Manus (+reach), Sanguis (heal per kill), Velocitas (+speed), Prudentia (-cooldowns), Lumen (darkness resistance), Constantia (longer parry, parries heal).
+
+### Foes (every attack is telegraphed in red, then flashes when locked in)
+- **Ombra Hound:** a red lane shows its pounce.
+- **Plague Doctor:** a sight line tracks you, locks, then a vial is thrown (parry it back!).
+- **Gargoyle:** marks a column of falling stone beneath you.
+- **Landsknecht:** heaves his hammer while a shockwave zone appears on the ground; jump it or parry it.
+- **Il Divoratore** (boss): beam volleys, a tracking slam, rings of missiles, floor eruptions and summons. Enrages at half health.
 
 ## Co-op (online, up to 4 players)
 
@@ -66,19 +88,20 @@ Under the hood, the host is authoritative for enemies, the boss, the darkness, e
 ```
 main.lua          menus, lobby, state machine, LÖVE callbacks
 conf.lua          window settings
-src/data.lua      ALL tunables: weapons, skills, perks, enemy stats  <- start here to tweak
+src/data.lua      ALL tunables: blades, skills, virtues, enemy stats, palette  <- start here
 src/level.lua     procedural level + boss arena generation
-src/player.lua    movement (coyote time, jump buffer, air jumps), shooting, skills, perks
+src/player.lua    movement (coyote time, jump buffer, air jumps), combos, parry, skills, character art
 src/enemies.lua   enemy AI state machines with telegraphs
 src/boss.lua      the Devourer
-src/game.lua      world update, darkness, bullets, damage, shrines, netcode, rendering, HUD
+src/game.lua      world update, darkness, swing resolution, parries, altars, netcode, rendering, HUD
+assets/fonts/     Cinzel + EB Garamond (SIL Open Font License, see OFL-*.txt)
 src/physics.lua   tile collision (solid + one-way platforms)
 src/net.lua       lua-enet wrapper (bundled with LÖVE)
 src/serialize.lua safe message encoder/decoder
 ```
 
 ### Easy extensions
-- **New weapon:** add an entry to `D.weapons` and its id to `D.weaponPool` (fields: `dmg, rate, speed, spread, count, life, size, ammo`, plus optional `pierce, bounces, gravity, explode, recoil, trail`).
-- **New boon:** add to `D.perks`, then handle its id in `Player:applyPerk`.
-- **New enemy:** add stats to `D.enemies`, write `E.<kind>(e, dt, game)` in `enemies.lua` (set `e.tele` during the wind-up), add a draw branch, and add it to `randomEnemy` in `level.lua`.
-- **Difficulty:** darkness speed is in `Game:hostUpdate`; level length and enemy density are in `Level.generate`.
+- **New blade:** add an entry to `D.weapons` and its id to `D.weaponPool` (fields: `dmg, rate, reach, arc, combo, finisher, knock, lunge, len`, plus optional `thrust, slow, pole, twin, quake, riposte`).
+- **New virtue:** add to `D.perks`, then handle its id in `Player:applyPerk`.
+- **New foe:** add stats to `D.enemies`, write `E.<kind>(e, dt, game)` in `enemies.lua` (set `e.tele` during the wind-up and pass `e` as the source to `hurtPlayersInRect` so it can be parried), add a draw branch, and add it to `randomEnemy` in `level.lua`.
+- **Difficulty:** darkness speed is in `Game:hostUpdate`; parry timing is in `D.parry`; level length and enemy density are in `Level.generate`.

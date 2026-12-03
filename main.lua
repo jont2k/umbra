@@ -129,11 +129,13 @@ function love.load()
     menu.web = true
   end
   love.graphics.setDefaultFilter("linear", "linear")
-  Fonts.tiny = love.graphics.newFont(12)
-  Fonts.small = love.graphics.newFont(15)
-  Fonts.med = love.graphics.newFont(22)
-  Fonts.big = love.graphics.newFont(38)
-  Fonts.title = love.graphics.newFont(96)
+  local serif, caps = "assets/fonts/EBGaramond.ttf", "assets/fonts/Cinzel.ttf"
+  Fonts.tiny = love.graphics.newFont(serif, 15)
+  Fonts.small = love.graphics.newFont(serif, 18)
+  Fonts.med = love.graphics.newFont(serif, 24)
+  Fonts.cinzel = love.graphics.newFont(caps, 20)
+  Fonts.big = love.graphics.newFont(caps, 40)
+  Fonts.title = love.graphics.newFont(caps, 118)
   love.keyboard.setKeyRepeat(true)
 end
 
@@ -164,26 +166,21 @@ end
 
 local function drawButton(text, x, y, w, h, hot)
   local g = love.graphics
-  g.setColor(hot and {0.3, 0.22, 0.42} or {0.13, 0.11, 0.2})
-  g.rectangle("fill", x, y, w, h, 10, 10)
-  g.setColor(hot and {1, 0.85, 0.5} or {0.5, 0.45, 0.65})
-  g.setLineWidth(2)
-  g.rectangle("line", x, y, w, h, 10, 10)
-  g.setLineWidth(1)
-  g.setFont(Fonts.med)
-  g.setColor(1, 1, 1)
-  g.printf(text, x, y + h / 2 - 13, w, "center")
+  Game.panel(x, y - (hot and 3 or 0), w, h)
+  g.setFont(Fonts.cinzel)
+  g.setColor(hot and D.crimson or D.ink)
+  g.printf(text, x, y + h / 2 - 13 - (hot and 3 or 0), w, "center")
 end
 
 local function menuButtonRect(i) return SW / 2 - 170, 330 + (i - 1) * 70, 340, 54 end
 
+local backdrop
 local function drawTitleBackdrop()
+  if not backdrop then backdrop = Game.new({seed = 1517, ids = {1}, localId = 1, isHost = true}) end
+  backdrop.time = titleTime
+  backdrop.cam.x = titleTime * 25 % 4000
+  backdrop:drawBackground()
   local g = love.graphics
-  for i = 0, 11 do
-    local t = i / 11
-    g.setColor(0.03 + t * 0.05, 0.025 + t * 0.02, 0.08 + t * 0.07)
-    g.rectangle("fill", 0, i * 60, SW, 61)
-  end
   local edge = 240 + math.sin(titleTime * 0.7) * 30
   g.setColor(0, 0, 0)
   g.rectangle("fill", 0, 0, edge, SH)
@@ -192,9 +189,18 @@ local function drawTitleBackdrop()
     local o2 = math.sin((y + 24) * 0.031 + titleTime * 2.7) * 18
     g.polygon("fill", edge - 1, y, edge + o1, y, edge + o2, y + 24, edge - 1, y + 24)
   end
-  g.setColor(0.9, 0.1, 0.25, 0.8)
+  g.setColor(0.95, 0.35, 0.1, 0.85)
   g.ellipse("fill", 120, 300, 7, 3)
   g.ellipse("fill", 142, 300, 7, 3)
+end
+
+local function shadowText(text, y, font, col)
+  local g = love.graphics
+  g.setFont(font)
+  g.setColor(0.08, 0.04, 0.02, 0.8)
+  g.printf(text, 3, y + 3, SW, "center")
+  g.setColor(col)
+  g.printf(text, 0, y, SW, "center")
 end
 
 function love.draw()
@@ -202,12 +208,8 @@ function love.draw()
   if state == "play" and game then game:draw(); return end
 
   drawTitleBackdrop()
-  g.setFont(Fonts.title)
-  g.setColor(0.85, 0.75, 1)
-  g.printf("UMBRA", 0, 110, SW, "center")
-  g.setFont(Fonts.med)
-  g.setColor(0.7, 0.65, 0.85)
-  g.printf("Outrun the all-consuming dark", 0, 225, SW, "center")
+  shadowText("UMBRA", 90, Fonts.title, {1, 0.84, 0.45})
+  shadowText("Fuge tenebras  ·  outrun the all-consuming dark", 232, Fonts.med, {1, 0.95, 0.85})
 
   local mx, my = love.mouse.getPosition()
   if state == "menu" then
@@ -217,79 +219,79 @@ function love.draw()
       drawButton(item, x, y, w, h, hot)
     end
     if menu.web then
-      g.setFont(Fonts.small)
-      g.setColor(0.7, 0.65, 0.85)
-      g.printf("Browser version: singleplayer only. Download the desktop build for online co-op.", 0, 420, SW, "center")
+      shadowText("Browser version: singleplayer only. Download the desktop build for online co-op.", 420, Fonts.small, {1, 0.95, 0.85})
     end
     if menu.msg then
-      g.setFont(Fonts.small)
-      g.setColor(1, 0.5, 0.5)
-      g.printf(menu.msg, 0, 630, SW, "center")
+      shadowText(menu.msg, 630, Fonts.small, {1, 0.6, 0.5})
     end
-    g.setFont(Fonts.tiny)
-    g.setColor(0.6, 0.6, 0.7)
-    g.printf("WASD move/jump/drop  -  Mouse aim, LMB shoot  -  RMB or Shift skill  -  Q / wheel / 1-2 swap weapon", 0, 680, SW, "center")
+    shadowText("WASD move · jump · drop     LMB strike     RMB / F parry     Shift / E skill", 676, Fonts.small, {1, 0.95, 0.85})
   elseif state == "joinInput" then
+    Game.panel(SW / 2 - 260, 310, 520, 170)
+    g.setFont(Fonts.cinzel)
+    g.setColor(D.ink)
+    g.printf("Host IP address", 0, 330, SW, "center")
+    g.setColor(0.85, 0.77, 0.6)
+    g.rectangle("fill", SW / 2 - 200, 370, 400, 46, 6, 6)
     g.setFont(Fonts.med)
-    g.setColor(1, 1, 1)
-    g.printf("Host IP address:", 0, 330, SW, "center")
-    g.setColor(0.13, 0.11, 0.2)
-    g.rectangle("fill", SW / 2 - 200, 370, 400, 50, 8, 8)
-    g.setColor(1, 0.85, 0.5)
+    g.setColor(D.ink)
     local caret = math.floor(titleTime * 2) % 2 == 0 and "_" or ""
-    g.printf(menu.ip .. caret, SW / 2 - 200, 382, 400, "center")
+    g.printf(menu.ip .. caret, SW / 2 - 200, 378, 400, "center")
     g.setFont(Fonts.small)
-    g.setColor(0.7, 0.7, 0.8)
-    g.printf("Enter to connect  -  Esc to go back", 0, 440, SW, "center")
+    g.setColor(0.45, 0.35, 0.22)
+    g.printf("Enter to connect  ·  Esc to go back", 0, 432, SW, "center")
   elseif state == "lobby" and lobby then
-    g.setFont(Fonts.med)
-    g.setColor(1, 1, 1)
+    Game.panel(SW / 2 - 330, 290, 660, 300)
+    g.setFont(Fonts.cinzel)
+    g.setColor(D.ink)
     if lobby.isHost then
-      g.printf("Hosting co-op lobby", 0, 300, SW, "center")
+      g.printf("Hosting a co-op lobby", 0, 308, SW, "center")
       g.setFont(Fonts.small)
-      g.setColor(0.8, 0.8, 0.9)
-      g.printf("Friends join with your IP: " .. (lobby.ip or "?") .. "   (UDP port " .. Net.PORT .. ")", 0, 338, SW, "center")
+      g.setColor(0.45, 0.35, 0.22)
+      g.printf("Friends join with your IP: " .. (lobby.ip or "?") .. "   (UDP port " .. Net.PORT .. ")", 0, 340, SW, "center")
     else
-      g.printf(lobby.status or "", 0, 300, SW, "center")
+      g.printf(lobby.status or "", 0, 308, SW, "center")
     end
     for i, id in ipairs(lobby.players) do
       local c = D.playerColors[id] or {1, 1, 1}
       g.setColor(c)
       g.rectangle("fill", SW / 2 - 90, 380 + (i - 1) * 40, 24, 28, 5, 5)
       g.setFont(Fonts.med)
-      g.print("Player " .. id .. ((id == (lobby.myId or 1) and " (you)") or ""), SW / 2 - 55, 380 + (i - 1) * 40)
+      g.setColor(D.ink)
+      g.print("Player " .. id .. ((id == (lobby.myId or 1) and " (you)") or ""), SW / 2 - 55, 378 + (i - 1) * 40)
     end
     g.setFont(Fonts.small)
-    g.setColor(0.7, 0.7, 0.8)
+    g.setColor(0.45, 0.35, 0.22)
     if lobby.isHost then
-      g.printf("Enter to start (" .. #lobby.players .. "/4)  -  Esc to cancel", 0, 560, SW, "center")
+      g.printf("Enter to start (" .. #lobby.players .. "/4)  ·  Esc to cancel", 0, 550, SW, "center")
     else
-      g.printf("Esc to leave", 0, 560, SW, "center")
+      g.printf("Esc to leave", 0, 550, SW, "center")
     end
   elseif state == "over" and game then
-    g.setColor(0, 0, 0, 0.5)
-    g.rectangle("fill", 0, 300, SW, 300)
+    Game.panel(SW / 2 - 380, 300, 760, 260)
     local win = game.result == "win"
     g.setFont(Fonts.big)
-    g.setColor(win and {1, 0.9, 0.55} or {0.85, 0.3, 0.45})
-    g.printf(win and "You escaped the dark" or "Consumed by the dark", 0, 320, SW, "center")
+    g.setColor(win and {0.6, 0.42, 0.1} or D.crimson)
+    g.printf(win and "Lux in tenebris" or "Consumed by the dark", 0, 322, SW, "center")
+    g.setFont(Fonts.small)
+    g.setColor(0.45, 0.35, 0.22)
+    g.printf(win and "The Devourer is slain. You escaped the dark." or "The darkness takes all who linger.", 0, 372, SW, "center")
     g.setFont(Fonts.med)
-    g.setColor(1, 1, 1)
+    g.setColor(D.ink)
     local L = game.level
     local pct = math.floor(math.min(1, game.me.x / L.arenaX) * 100)
     local t = game.endTime or game.time
-    g.printf(string.format("Time %d:%02d    Kills %d    Distance %d%%", math.floor(t / 60), math.floor(t % 60), game.kills, pct), 0, 390, SW, "center")
+    g.printf(string.format("Time %d:%02d    ·    Foes slain %d    ·    Journey %d%%", math.floor(t / 60), math.floor(t % 60), game.kills, pct), 0, 410, SW, "center")
     if #game.me.perks > 0 then
       local names = {}
       for _, id in ipairs(game.me.perks) do for _, pk in ipairs(D.perks) do if pk.id == id then names[#names + 1] = pk.name end end end
       g.setFont(Fonts.small)
-      g.setColor(1, 0.85, 0.55)
-      g.printf("Boons: " .. table.concat(names, ", "), 0, 430, SW, "center")
+      g.setColor(0.6, 0.42, 0.1)
+      g.printf("Virtues: " .. table.concat(names, ", "), 0, 450, SW, "center")
     end
     g.setFont(Fonts.small)
-    g.setColor(0.75, 0.75, 0.85)
+    g.setColor(0.45, 0.35, 0.22)
     local canRestart = not lobby or lobby.isHost
-    g.printf(canRestart and "Enter - new run (new level)     Esc - title" or "Waiting for the host to start a new run...     Esc - leave", 0, 520, SW, "center")
+    g.printf(canRestart and "Enter · new run (new level)     Esc · title" or "Waiting for the host to start a new run...     Esc · leave", 0, 510, SW, "center")
   end
 end
 
