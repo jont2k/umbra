@@ -1,7 +1,7 @@
 # UMBRA — Fuge Tenebras
 
 A melee roguelike platformer set in a painted Renaissance Italy, written in Lua for [LÖVE 11.x](https://love2d.org).
-A wall of darkness is swallowing the world from the left. Run right across the rooftops and ramparts with blade in hand, parry what the shadows throw at you, and slay **Il Divoratore**, the black sun, at the end. Play solo or in online co-op with up to 4 players.
+A wall of darkness is swallowing the world from the left. Run right through five Cantos, from the rooftops of Florence through the catacombs, a cathedral building site and the Venetian lagoon to a palace. Parry what the shadows throw at you, and slay **Il Divoratore**, the black sun, at the end. Play solo or in online co-op with up to 4 players.
 
 **Play in your browser:** https://jont2k.github.io/umbra/ (singleplayer)
 
@@ -37,6 +37,22 @@ npx love.js -c -t "UMBRA" -m 67108864 umbra.love web
 | 1 / 2 / 3 or click | Choose a virtue at an altar |
 | Esc | Pause / menu |
 
+## The journey: five Cantos
+
+A run crosses five Cantos, each harder than the last, with its own level pieces, foes and palette. Your blade, relic, virtues and HP carry over. Walk through the gilded **Porta** at the end of each Canto to go on; Il Divoratore waits at the end of the fifth.
+
+| Canto | Setting | What's new |
+|---|---|---|
+| I · La Città | Rooftops of Florence at sunset | Gaps, steps, scaffold bridges, floating ledges |
+| II · Le Catacombe | Torchlit bone halls | Low crypt tunnels under a vaulted ceiling, spike pits, Landsknechts |
+| III · Il Cantiere | The unfinished cathedral | Scaffold climbs to high walkways, rope lifts up cliffs, Bombardieri |
+| IV · La Laguna | Venice's drowned canals | Gondolas ferrying you across canals, hops between mooring posts |
+| V · Il Palazzo | The Devourer's palace | Marble colonnades, spiked halls under gliding chandeliers, then the boss |
+
+Each Canto spawns more foes with more HP, the darkness starts faster, and from Canto II on some foes are gilded **elites** (+80% HP, +30% damage, wearing a gold crown).
+
+**Unlocks:** the furthest Canto you reach is saved. Singleplayer lets you begin at any unlocked Canto, and so does a co-op host (A/D in the lobby). Starting later gives you a random blade plus one virtue per Canto skipped.
+
 ## Combat
 
 - **Combos:** every blade has a combo chain (shown as dots in the HUD). The last hit is a **finisher**: more damage, a wider arc, bigger knockback, and it staggers light foes.
@@ -70,6 +86,7 @@ Fortitudo (+max HP), Ira (+damage), Celeritas (+attack speed), Levitas (+air jum
 - **Plague Doctor:** a sight line tracks you, locks, then a vial is thrown (parry it back!).
 - **Gargoyle:** marks a column of falling stone beneath you.
 - **Landsknecht:** heaves his hammer while a shockwave zone appears on the ground; jump it or parry it.
+- **Bombardiere:** lights a fuse while a blast circle marks where his bomb will land.
 - **Il Divoratore** (boss): beam volleys, a tracking slam, rings of missiles, floor eruptions and summons. Enrages at half health.
 
 ## Co-op (online, up to 4 players)
@@ -104,4 +121,5 @@ src/serialize.lua safe message encoder/decoder
 - **New blade:** add an entry to `D.weapons` and its id to `D.weaponPool` (fields: `dmg, rate, reach, arc, combo, finisher, knock, lunge, len`, plus optional `thrust, slow, pole, twin, quake, riposte`).
 - **New virtue:** add to `D.perks`, then handle its id in `Player:applyPerk`.
 - **New foe:** add stats to `D.enemies`, write `E.<kind>(e, dt, game)` in `enemies.lua` (set `e.tele` during the wind-up and pass `e` as the source to `hurtPlayersInRect` so it can be parried), add a draw branch, and add it to `randomEnemy` in `level.lua`.
-- **Difficulty:** darkness speed is in `Game:hostUpdate`; parry timing is in `D.parry`; level length and enemy density are in `Level.generate`.
+- **Difficulty:** each Canto's length, foe weights, elite chance and darkness speed are in `D.stages`; parry timing is in `D.parry`.
+- **New level piece:** write a builder `S.<name>()` in `Level.generate` (it advances `x`, may change the ground height `gh`, and can add spawns, loot or moving platforms), then give it a weight in a Canto's `segs`.

@@ -14,6 +14,21 @@ local titleTime = 0
 
 local SW, SH = 1280, 720
 
+-- Saved progress: the furthest Canto reached unlocks it as a starting point.
+local Progress = {best = 1, wins = 0}
+local chosenStage = 1
+local function loadProgress()
+  if not love.filesystem or not love.filesystem.getInfo or not love.filesystem.getInfo("progress.txt") then return end
+  local data = love.filesystem.read("progress.txt") or ""
+  Progress.best = math.max(1, math.min(#D.stages, tonumber(data:match("best=(%d+)")) or 1))
+  Progress.wins = tonumber(data:match("wins=(%d+)")) or 0
+end
+local function saveProgress()
+  if love.filesystem and love.filesystem.write then
+    pcall(love.filesystem.write, "progress.txt", "best=" .. Progress.best .. "\nwins=" .. Progress.wins .. "\n")
+  end
+end
+
 ------------------------------------------------------------------------------ helpers
 local function leaveToMenu(msg)
   if lobby and lobby.net then lobby.net:close() end
@@ -23,8 +38,9 @@ local function leaveToMenu(msg)
   love.mouse.setVisible(true)
 end
 
-local function startGame(seed, ids, localId, isHost, net)
-  game = Game.new({seed = seed, ids = ids, localId = localId, isHost = isHost, net = net})
+local function startGame(seed, ids, localId, isHost, net, startStage)
+  game = Game.new({seed = seed, ids = ids, localId = localId, isHost = isHost, net = net, startStage = startStage or 1})
+  game.recordedWin = false
   state = "play"
   overTimer = 0
   love.mouse.setVisible(false)
@@ -40,8 +56,8 @@ local function hostStart()
   local seed = newSeed()
   local ids = {}
   for i, id in ipairs(lobby.players) do ids[i] = id end
-  lobby.net:broadcast({t = "start", seed = seed, ids = ids}, true)
-  startGame(seed, ids, 1, true, lobby.net)
+  lobby.net:broadcast({t = "start", seed = seed, ids = ids, sg = chosenStage}, true)
+  startGame(seed, ids, 1, true, lobby.net, chosenStage)
 end
 
 local function hostLobby()
@@ -61,7 +77,9 @@ end
 local function activate(i)
   local item = menu.items[i]
   menu.msg = nil
-  if item == "Singleplayer" then startGame(newSeed(), {1}, 1, true, nil)
+  if item == "Singleplayer" then
+    if Progress.best > 1 then state = "canto"; chosenStage = math.min(chosenStage, Progress.best)
+    else startGame(newSeed(), {1}, 1, true, nil, 1) end
   elseif item == "Host Co-op" then hostLobby()
   elseif item == "Join Co-op" then state = "joinInput"
   elseif item == "Quit" then love.event.quit() end
@@ -105,7 +123,9 @@ local function clientEvent(ev)
     elseif m.t == "lobby" then lobby.players = type(m.players) == "table" and m.players or {}
     elseif m.t == "start" then
       if lobby.myId and type(m.ids) == "table" and type(m.seed) == "number" then
-        startGame(m.seed, m.ids, lobby.myId, false, lobby.net)
+        local sg = tonumber(m.sg) or 1
+        if not D.stages[sg] then sg = 1 end
+        startGame(m.seed, m.ids, lobby.myId, false, lobby.net, sg)
       end
     elseif game then
       game:onMessage(m)
@@ -137,6 +157,7 @@ function love.load()
   Fonts.big = love.graphics.newFont(caps, 40)
   Fonts.title = love.graphics.newFont(caps, 118)
   love.keyboard.setKeyRepeat(true)
+  loadProgress()
 end
 
 function love.update(dt)
@@ -157,6 +178,12 @@ function love.update(dt)
     if game.menuOpen then inp = {mx = inp.mx, my = inp.my} end
     game.paused = game.menuOpen and not game.multiplayer
     game:update(dt, inp)
+    if game.stage > Progress.best then Progress.best = game.stage; saveProgress() end
+    if game.result == "win" and not game.recordedWin then
+      game.recordedWin = true
+      Progress.wins = Progress.wins + 1
+      saveProgress()
+    end
     if game.result then
       overTimer = overTimer + dt
       if overTimer > 2.5 then state = "over"; love.mouse.setVisible(true) end
@@ -170,6 +197,12 @@ local function drawButton(text, x, y, w, h, hot)
   g.setFont(Fonts.cinzel)
   g.setColor(hot and D.crimson or D.ink)
   g.printf(text, x, y + h / 2 - 13 - (hot and 3 or 0), w, "center")
+end
+
+local function cantoRect(i)
+  local w, gap = 220, 14
+  local total = #D.stages * w + (#D.stages - 1) * gap
+  return SW / 2 - total / 2 + (i - 1) * (w + gap), 340, w, 180
 end
 
 local function menuButtonRect(i) return SW / 2 - 170, 330 + (i - 1) * 70, 340, 54 end
@@ -225,6 +258,25 @@ function love.draw()
       shadowText(menu.msg, 630, Fonts.small, {1, 0.6, 0.5})
     end
     shadowText("WASD move · jump · drop     LMB strike     RMB / F parry     Shift / E skill", 676, Fonts.small, {1, 0.95, 0.85})
+  elseif state == "canto" then
+    shadowText("Choose where to begin", 292, Fonts.cinzel, {1, 0.95, 0.85})
+    for i, st in ipairs(D.stages) do
+      local x, y, w, h = cantoRect(i)
+      local open = i <= Progress.best
+      local hot = open and ((mx >= x and mx <= x + w and my >= y and my <= y + h) or chosenStage == i)
+      Game.panel(x, y - (hot and 4 or 0), w, h, open and 1 or 0.5)
+      y = y - (hot and 4 or 0)
+      g.setFont(Fonts.cinzel)
+      g.setColor(open and (hot and D.crimson or D.ink) or {0.45, 0.4, 0.35})
+      g.printf(st.name, x, y + 18, w, "center")
+      g.setFont(Fonts.small)
+      g.printf(open and st.title or "Locked", x, y + 50, w, "center")
+      g.setFont(Fonts.tiny)
+      g.setColor(0.45, 0.35, 0.22, open and 1 or 0.6)
+      g.printf(open and st.sub or "Reach it to unlock", x + 8, y + 82, w - 16, "center")
+      if open and i > 1 then g.printf("Begin with a random blade + " .. (i - 1) .. " virtue" .. (i > 2 and "s" or ""), x + 8, y + 122, w - 16, "center") end
+    end
+    shadowText("Click or Enter to begin  ·  A / D to choose  ·  Esc back" .. (Progress.wins > 0 and ("     ·  Il Divoratore slain " .. Progress.wins .. "x") or ""), 560, Fonts.small, {1, 0.95, 0.85})
   elseif state == "joinInput" then
     Game.panel(SW / 2 - 260, 310, 520, 170)
     g.setFont(Fonts.cinzel)
@@ -262,7 +314,9 @@ function love.draw()
     g.setFont(Fonts.small)
     g.setColor(0.45, 0.35, 0.22)
     if lobby.isHost then
-      g.printf("Enter to start (" .. #lobby.players .. "/4)  ·  Esc to cancel", 0, 550, SW, "center")
+      local st = D.stages[chosenStage]
+      g.printf("Begin at " .. st.name .. " · " .. st.title .. "   (A / D to change)", 0, 525, SW, "center")
+      g.printf("Enter to start (" .. #lobby.players .. "/4)  ·  Esc to cancel", 0, 552, SW, "center")
     else
       g.printf("Esc to leave", 0, 550, SW, "center")
     end
@@ -278,9 +332,9 @@ function love.draw()
     g.setFont(Fonts.med)
     g.setColor(D.ink)
     local L = game.level
-    local pct = math.floor(math.min(1, game.me.x / L.arenaX) * 100)
+    local pct = math.floor(math.min(1, game.me.x / L.endX) * 100)
     local t = game.endTime or game.time
-    g.printf(string.format("Time %d:%02d    ·    Foes slain %d    ·    Journey %d%%", math.floor(t / 60), math.floor(t % 60), game.kills, pct), 0, 410, SW, "center")
+    g.printf(string.format("Reached %s    ·    Time %d:%02d    ·    Foes slain %d    ·    Canto %d%%", D.stages[game.stage].name, math.floor(t / 60), math.floor(t % 60), game.kills, pct), 0, 410, SW, "center")
     if #game.me.perks > 0 then
       local names = {}
       for _, id in ipairs(game.me.perks) do for _, pk in ipairs(D.perks) do if pk.id == id then names[#names + 1] = pk.name end end end
@@ -301,13 +355,20 @@ function love.keypressed(key)
     elseif key == "s" or key == "down" then menu.sel = menu.sel % #menu.items + 1
     elseif key == "return" or key == "space" then activate(menu.sel)
     elseif key == "escape" then love.event.quit() end
+  elseif state == "canto" then
+    if key == "a" or key == "left" then chosenStage = math.max(1, chosenStage - 1)
+    elseif key == "d" or key == "right" then chosenStage = math.min(Progress.best, chosenStage + 1)
+    elseif key == "return" or key == "space" then startGame(newSeed(), {1}, 1, true, nil, chosenStage)
+    elseif key == "escape" then state = "menu" end
   elseif state == "joinInput" then
     if key == "backspace" then menu.ip = menu.ip:sub(1, -2)
     elseif key == "return" then joinLobby(menu.ip)
     elseif key == "escape" then state = "menu" end
   elseif state == "lobby" then
     if key == "escape" then leaveToMenu()
-    elseif key == "return" and lobby.isHost then hostStart() end
+    elseif key == "return" and lobby.isHost then hostStart()
+    elseif lobby.isHost and (key == "a" or key == "left") then chosenStage = math.max(1, chosenStage - 1)
+    elseif lobby.isHost and (key == "d" or key == "right") then chosenStage = math.min(Progress.best, chosenStage + 1) end
   elseif state == "play" then
     if key == "escape" and not game.perkChoice then game.menuOpen = not game.menuOpen
     elseif game.menuOpen and key == "q" then leaveToMenu()
@@ -315,7 +376,7 @@ function love.keypressed(key)
   elseif state == "over" then
     if key == "escape" then leaveToMenu()
     elseif key == "return" then
-      if not lobby then startGame(newSeed(), {1}, 1, true, nil)
+      if not lobby then startGame(newSeed(), {1}, 1, true, nil, chosenStage)
       elseif lobby.isHost then hostStart() end
     end
   end
@@ -326,6 +387,12 @@ function love.textinput(t)
 end
 
 function love.mousepressed(x, y, button)
+  if state == "canto" and button == 1 then
+    for i = 1, Progress.best do
+      local bx, by, bw, bh = cantoRect(i)
+      if x >= bx and x <= bx + bw and y >= by and y <= by + bh then chosenStage = i; startGame(newSeed(), {1}, 1, true, nil, i); return end
+    end
+  end
   if state == "menu" and button == 1 then
     for i = 1, #menu.items do
       local bx, by, bw, bh = menuButtonRect(i)

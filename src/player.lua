@@ -139,8 +139,22 @@ function Player:updateLocal(dt, game, inp)
   if self.onGround then
     local T = L.TILE
     local by = math.floor((self.y + self.h + 1) / T) + 1
-    if L:get(math.floor(self.x / T) + 1, by) ~= 0 and L:get(math.floor((self.x + self.w) / T) + 1, by) ~= 0 then
+    local a, b = L:get(math.floor(self.x / T) + 1, by), L:get(math.floor((self.x + self.w) / T) + 1, by)
+    if a ~= 0 and b ~= 0 and a ~= 3 and b ~= 3 then
       self.safeX, self.safeY = self.x, self.y
+    end
+  end
+  -- spikes: bounce off and take a hit (the host applies the damage)
+  if self.onGround and not self.ride then
+    local T = L.TILE
+    local by = math.floor((self.y + self.h + 1) / T) + 1
+    if L:get(math.floor((self.x + 2) / T) + 1, by) == 3 or L:get(math.floor((self.x + self.w - 2) / T) + 1, by) == 3 then
+      self.vy = -520
+      game:addParticles(self:cx(), self.y + self.h, 8, {0.8, 0.8, 0.85}, 140, 0.3)
+      if self.invuln <= 0 then
+        self.invuln = 0.6
+        game:localEvent("spike", {})
+      end
     end
   end
   if self.y > L.H * L.TILE + 60 then

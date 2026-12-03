@@ -15,7 +15,8 @@ local SW, SH = 1280, 720
 function Game.new(o)
   local g = setmetatable({}, Game)
   g.seed = o.seed
-  g.level = Level.generate(o.seed)
+  g.stage = o.startStage or 1
+  g.level = Level.generate(o.seed + g.stage * 7919, g.stage)
   g.isHost = o.isHost
   g.net = o.net
   g.multiplayer = #o.ids > 1 or o.net ~= nil
@@ -32,7 +33,9 @@ function Game.new(o)
   g.netTimer = 0
   g.usedShrines = {}
   g.dropId = 10000
-  g.hpMul = 1 + 0.55 * (#o.ids - 1)
+  g.partyMul = 1 + 0.55 * (#o.ids - 1)
+  g.hpMul = g.partyMul * (1 + 0.15 * (g.stage - 1))
+  g.stageTime = 0
   g.skillPressed = false
   local rng = love.math.newRandomGenerator(o.seed + 7)
   g.clouds = {}
@@ -40,8 +43,53 @@ function Game.new(o)
     g.clouds[i] = {x = rng:random() * 2400, y = 40 + rng:random() * 260, s = 0.6 + rng:random() * 0.9, p = 0.02 + rng:random() * 0.05}
   end
   E.resetIds()
-  g.banner = {text = g.multiplayer and "Run together. Run right." or "Run right. Don't look back.", t = 3.5}
+  local st = D.stages[g.stage]
+  g.banner = {text = st.name .. " · " .. st.title, sub = st.sub, t = 4}
+  g.fadeIn = 1
+  if g.stage > 1 then g:grantStartingKit(g.stage) end
   return g
+end
+
+-- Starting at a later Canto: you arrive with a random blade and one virtue per Canto skipped.
+function Game:grantStartingKit(stage)
+  local p = self.me
+  p:equip({kind = "weapon", item = D.weaponPool[love.math.random(1, #D.weaponPool)]})
+  for _ = 1, stage - 1 do
+    local opts = self:rollPerks(1)
+    if opts[1] then p:applyPerk(opts[1].id, self) end
+  end
+end
+
+-- Advance the whole party to Canto n. Weapons, skills, virtues and HP carry over.
+function Game:loadStage(n)
+  self.stage = n
+  self.level = Level.generate(self.seed + n * 7919, n)
+  local L = self.level
+  self.bullets, self.eshots, self.enemies, self.enemyById = {}, {}, {}, {}
+  self.boss, self.bossActive = nil, false
+  self.darkX, self.darkSpeed = L.spawnX - 560, 0
+  self.stageTime = 0
+  self.usedShrines = {}
+  self.dropId = 10000
+  self.hpMul = self.partyMul * (1 + 0.15 * (n - 1))
+  self.perkChoice = nil
+  E.resetIds()
+  for i, p in ipairs(self.playerList) do
+    local x, y = L.spawnX + (i - 1) * 34, L.spawnY - 28
+    p.x, p.y, p.vx, p.vy, p.tx, p.ty, p.safeX, p.safeY, p.ride = x, y, 0, 0, x, y, x, y, nil
+    if not p.alive then p.alive, p.hp = true, math.floor(p.maxHp * 0.5) end
+  end
+  self.cam.x = 0
+  local st = D.stages[n]
+  self.banner = {text = st.name .. " · " .. st.title, sub = st.sub, t = 4}
+  self.fadeIn = 1
+end
+
+function Game:nextStage()
+  if self.result or not self.isHost then return end
+  local n = self.stage + 1
+  if self.net then self.net:broadcast({t = "stage", n = n}, true) end
+  self:loadStage(n)
 end
 
 function Game:addPlayer(id, slot)
@@ -85,6 +133,12 @@ function Game:update(dt, inp)
   if self.paused then return end
   if not self.multiplayer and self.perkChoice then return end -- singleplayer pauses on boon choice
   self.time = self.time + dt
+  self.stageTime = self.stageTime + dt
+  self.level.clock = self.stageTime
+  if self.fadeIn then
+    self.fadeIn = self.fadeIn - dt * 1.4
+    if self.fadeIn <= 0 then self.fadeIn = nil end
+  end
   inp.skillPressed, inp.parryPressed = self.skillPressed, self.parryPressed
   self.skillPressed, self.parryPressed = false, false
   if self.perkChoice or self.result then inp.fire, inp.skillPressed, inp.parryPressed = false, false, false end
@@ -113,10 +167,10 @@ function Game:hostUpdate(dt)
   if not self.bossActive then
     local rear = math.huge
     for _, p in ipairs(self.playerList) do if p.alive then rear = math.min(rear, p.x) end end
-    local speed = math.min(42 + self.time * 1.1, 150)
+    local speed = math.min(L.st.dark + self.stageTime * 1.1, 160)
     if rear < math.huge and rear - self.darkX > 640 then speed = speed + (rear - self.darkX - 640) * 0.9 end
     self.darkSpeed = speed
-    self.darkX = math.min(self.darkX + speed * dt, L.arenaX - 40)
+    self.darkX = math.min(self.darkX + speed * dt, L.endX - 40)
   else
     self.darkSpeed = 0
   end
@@ -131,7 +185,7 @@ function Game:hostUpdate(dt)
   for _, s in ipairs(L.spawns) do
     if not s.done and s.x - front < 900 then
       s.done = true
-      if s.x > self.darkX + 100 then self:spawnEnemy(s.kind, s.x, s.y) end
+      if s.x > self.darkX + 100 then self:spawnEnemy(s.kind, s.x, s.y, s.elite) end
     end
   end
 
@@ -157,9 +211,14 @@ function Game:hostUpdate(dt)
     end
   end
 
-  if not self.boss then
+  if L.st.final and not self.boss then
     for _, p in ipairs(self.playerList) do
       if p.alive and p.x > L.arenaX + 4 * L.TILE then self:startBoss(); break end
+    end
+  end
+  if L.exitX then
+    for _, p in ipairs(self.playerList) do
+      if p.alive and p:cx() > L.exitX then self:nextStage(); return end
     end
   end
   if self.boss then self.boss:update(dt, self) end
@@ -202,8 +261,8 @@ function Game:clientUpdate(dt)
 end
 
 ------------------------------------------------------------------------------ host-side combat
-function Game:spawnEnemy(kind, x, y)
-  local e = E.new(kind, x, y, self.hpMul)
+function Game:spawnEnemy(kind, x, y, elite)
+  local e = E.new(kind, x, y, self.hpMul, elite)
   self.enemies[#self.enemies + 1] = e
   self.enemyById[e.id] = e
   return e
@@ -217,8 +276,15 @@ end
 function Game:updateEnemyShots(dt)
   local L = self.level
   for _, s in ipairs(self.eshots) do
+    if s.g then s.vy = s.vy + s.g * dt end
     s.x, s.y, s.life = s.x + s.vx * dt, s.y + s.vy * dt, s.life - dt
-    if s.life <= 0 or L:solidAtPixel(s.x, s.y) then s.dead = true end
+    if s.life <= 0 or L:solidAtPixel(s.x, s.y) then
+      s.dead = true
+      if s.explode and self.isHost then
+        self:hurtPlayersInCircle(s.x, s.y, s.explode, s.dmg, nil)
+        self:fxEvent({k = "boom", x = s.x, y = s.y, r = s.explode, c = 1})
+      end
+    end
     if self.isHost and not s.dead then
       for _, p in ipairs(self.playerList) do
         if p.alive and p.invuln <= 0 and U.circleRect(s.x, s.y, s.r, p.x, p.y, p.w, p.h) then
@@ -235,6 +301,7 @@ end
 function Game:hurtPlayer(p, dmg, src)
   if not p.alive or p.invuln > 0 or (p.hitCd or 0) > 0 then return false end
   if p.parryT > 0 then self:parried(p, src); return false end
+  if src and src.elite then dmg = dmg * 1.3 end
   p.hitCd = 0.5
   self:hurtRaw(p, dmg)
   self:fxEvent({k = "hurt", i = p.id, d = dmg})
@@ -259,6 +326,12 @@ end
 function Game:hurtPlayersNearSegment(x1, y1, x2, y2, thick, dmg, src)
   for _, p in ipairs(self.playerList) do
     if p.alive and U.rectSeg(p.x, p.y, p.w, p.h, x1, y1, x2, y2, thick) then self:hurtPlayer(p, dmg, src) end
+  end
+end
+
+function Game:hurtPlayersInCircle(x, y, r, dmg, src)
+  for _, p in ipairs(self.playerList) do
+    if p.alive and U.circleRect(x, y, r, p.x, p.y, p.w, p.h) then self:hurtPlayer(p, dmg, src) end
   end
 end
 
@@ -377,7 +450,12 @@ function Game:localEvent(name, data)
 end
 
 function Game:handleEvent(p, name, data)
-  if name == "fall" then
+  if name == "spike" then
+    if p.alive then
+      self:hurtRaw(p, 14)
+      self:fxEvent({k = "hurt", i = p.id, d = 14})
+    end
+  elseif name == "fall" then
     if p.alive then
       self:hurtRaw(p, 15)
       self:fxEvent({k = "hurt", i = p.id, d = 15})
@@ -411,8 +489,9 @@ function Game:applyFx(e)
     self:addRectFx(e.x, e.y, e.w, e.h, {0.75, 0.6, 1}, 0.3)
     self:addParticles(e.x + e.w / 2, e.y + e.h, 14, {0.7, 0.6, 1}, 200, 0.4)
   elseif k == "boom" then
-    self:addRing(e.x, e.y, e.r or 80, {0.9, 0.5, 1}, 0.4)
-    self:addParticles(e.x, e.y, 18, {0.6, 0.3, 0.8}, 260, 0.5)
+    self:addRing(e.x, e.y, e.r or 80, {1, 0.6, 0.25}, 0.4)
+    self:addParticles(e.x, e.y, 18, {0.35, 0.3, 0.28}, 260, 0.6)
+    if e.c then self:addParticles(e.x, e.y, 12, {1, 0.55, 0.15}, 220, 0.4) end
   elseif k == "kill" then
     self:addParticles(e.x, e.y, 18, {0.12, 0.09, 0.08}, 240, 0.6)
     self:addParticles(e.x, e.y, 8, {1, 0.55, 0.2}, 200, 0.4)
@@ -751,19 +830,26 @@ function Game:snapshot()
   end
   for _, e in ipairs(self.enemies) do
     es[#es + 1] = {i = e.id, k = e.kind, x = e.x, y = e.y, vx = e.vx, vy = e.vy, h = e.hp, m = e.maxHp,
-                   f = e.face, s = e.state, st = e.stun > 0, tl = e.tele}
+                   f = e.face, s = e.state, st = e.stun > 0, tl = e.tele, el = e.elite}
   end
-  for _, s in ipairs(self.eshots) do ss[#ss + 1] = {s.x, s.y, s.vx, s.vy, s.r} end
-  local snap = {t = "s", d = self.darkX, ds = self.darkSpeed, tm = self.time, p = ps, e = es, es = ss, ba = self.bossActive}
+  for _, s in ipairs(self.eshots) do ss[#ss + 1] = {s.x, s.y, s.vx, s.vy, s.r, s.g or 0} end
+  local snap = {t = "s", sg = self.stage, d = self.darkX, ds = self.darkSpeed, tm = self.time, sc = self.stageTime, p = ps, e = es, es = ss, ba = self.bossActive}
   if self.boss then snap.b = self.boss:snap() end
   return snap
 end
 
 function Game:applySnapshot(s)
   local L = self.level
+  if s.sg ~= self.stage then return end -- stale packet from the previous Canto
   self.darkX = tonumber(s.d) or self.darkX
   self.darkSpeed = tonumber(s.ds) or 0
   self.time = tonumber(s.tm) or self.time
+  local sc = tonumber(s.sc)
+  if sc then
+    -- ease the stage clock (drives moving platforms) toward the host's
+    if math.abs(sc - self.stageTime) > 0.5 then self.stageTime = sc
+    else self.stageTime = self.stageTime + (sc - self.stageTime) * 0.2 end
+  end
   for _, r in ipairs(s.p or {}) do
     local p = self.players[r.i]
     if p then
@@ -787,7 +873,7 @@ function Game:applySnapshot(s)
     if e then
       if e.hp and r.h < e.hp then e.flash = 0.08 end
       e.x, e.y, e.vx, e.vy, e.hp, e.maxHp = r.x, r.y, r.vx, r.vy, r.h, r.m
-      e.face, e.state, e.tele, e.stun = r.f or 1, r.s, r.tl, r.st and 1 or 0
+      e.face, e.state, e.tele, e.stun, e.elite = r.f or 1, r.s, r.tl, r.st and 1 or 0, r.el
       list[#list + 1] = e
       seen[r.i] = true
     end
@@ -796,7 +882,7 @@ function Game:applySnapshot(s)
   self.enemies = list
   self.eshots = {}
   for _, r in ipairs(s.es or {}) do
-    self.eshots[#self.eshots + 1] = {x = r[1], y = r[2], vx = r[3], vy = r[4], r = r[5], life = 1}
+    self.eshots[#self.eshots + 1] = {x = r[1], y = r[2], vx = r[3], vy = r[4], r = r[5], g = (r[6] or 0) ~= 0 and r[6] or nil, life = 1}
   end
   if s.b then
     if self.boss then self.boss:applySnap(s.b) else self.boss = Boss.fromSnap(s.b) end
@@ -872,6 +958,9 @@ function Game:onMessage(msg, fromId)
         pk.taken = false
         self:addPickup(pk)
       end
+    elseif t == "stage" then
+      local n = tonumber(msg.n)
+      if n and D.stages[n] and n ~= self.stage then self:loadStage(n) end
     elseif t == "tp" then
       local p = self.players[msg.i]
       if p and p.isLocal then
@@ -1006,59 +1095,47 @@ local function drawTele(t, time)
   g.setLineWidth(1)
 end
 
--- Painted Tuscan evening: lapis zenith, amber horizon, soft clouds, hills and a Florentine skyline.
-local SKY = {{0.16, 0.22, 0.42}, {0.55, 0.45, 0.5}, {0.95, 0.72, 0.44}}
-function Game:drawBackground()
-  local g = love.graphics
+-- Backdrops: each Canto paints its own world behind the play field.
+local function skyGradient(g, sky)
   for i = 0, 71 do
     local t = i / 71
     local a, b, k
-    if t < 0.55 then a, b, k = SKY[1], SKY[2], t / 0.55 else a, b, k = SKY[2], SKY[3], (t - 0.55) / 0.45 end
+    if t < 0.55 then a, b, k = sky[1], sky[2], t / 0.55 else a, b, k = sky[2], sky[3], (t - 0.55) / 0.45 end
     g.setColor(U.lerp(a[1], b[1], k), U.lerp(a[2], b[2], k), U.lerp(a[3], b[3], k))
     g.rectangle("fill", 0, i * 10, SW, 11)
   end
-  -- low sun
-  local sx = 930 - self.cam.x * 0.015
-  g.setBlendMode("add")
-  g.setColor(0.25, 0.16, 0.05)
-  g.circle("fill", sx, 470, 140)
-  g.setColor(0.3, 0.22, 0.08)
-  g.circle("fill", sx, 470, 80)
-  g.setBlendMode("alpha")
-  g.setColor(1, 0.92, 0.7)
-  g.circle("fill", sx, 470, 42)
-  -- clouds
-  for _, c in ipairs(self.clouds) do
-    local cx = (c.x - self.cam.x * c.p - self.time * 6 * c.s) % 2400 - 400
-    g.setColor(1, 0.93, 0.82, 0.22)
-    g.ellipse("fill", cx, c.y, 90 * c.s, 18 * c.s)
-    g.ellipse("fill", cx + 40 * c.s, c.y - 10 * c.s, 60 * c.s, 16 * c.s)
-    g.ellipse("fill", cx - 50 * c.s, c.y + 4 * c.s, 50 * c.s, 12 * c.s)
-  end
-  -- distant hills
-  local hx = self.cam.x * 0.06
-  g.setColor(0.56, 0.5, 0.52)
-  for x = 0, SW, 4 do
-    local wx = x + hx
-    local h = 120 + math.sin(wx * 0.004) * 40 + math.sin(wx * 0.011 + 1.3) * 18
-    g.rectangle("fill", x, SH - h, 5, h)
-  end
-  -- skyline (aerial perspective: far = hazy violet, near = umber)
+end
+
+function Game:drawSkyline()
+  local g = love.graphics
+  local biome = self.level.biome
   for _, d in ipairs(self.level.decor) do
     local x = d.x - self.cam.x * d.p
-    if x > -160 and x < SW + 20 then
+    if x > -180 and x < SW + 20 then
       local far = d.p < 0.3
       local c = far and {0.4, 0.36, 0.44} or {0.24, 0.17, 0.15}
+      if biome == "cantiere" then c = far and {0.55, 0.6, 0.7} or {0.36, 0.3, 0.27} end
+      if biome == "laguna" then c = far and {0.45, 0.33, 0.42} or {0.27, 0.14, 0.15} end
       g.setColor(c)
       local base = SH - (far and 60 or 0)
+      if biome == "laguna" then base = SH - (far and 120 or 90) end
       local w, h = d.w, d.h
       if d.kind == "dome" then
         g.rectangle("fill", x, base - h * 0.45, w, h * 0.45)
-        g.arc("fill", "pie", x + w / 2, base - h * 0.45, w * 0.36, math.pi, 2 * math.pi)
-        g.rectangle("fill", x + w / 2 - 4, base - h * 0.45 - w * 0.36 - 12, 8, 14)
-        g.rectangle("fill", x + w / 2 - 1, base - h * 0.45 - w * 0.36 - 22, 2, 10)
-        g.setColor(far and {0.5, 0.42, 0.45} or {0.38, 0.24, 0.18})
-        g.rectangle("fill", x + w * 0.12, base - h * 0.45 - 4, w * 0.76, 4)
+        if biome == "cantiere" and not far then
+          -- the unfinished dome: timber centering ribs instead of a shell
+          g.setLineWidth(3)
+          for k = 0, 6 do
+            local a = math.pi + k * math.pi / 6
+            g.line(x + w / 2, base - h * 0.45, x + w / 2 + math.cos(a) * w * 0.36, base - h * 0.45 + math.sin(a) * w * 0.36)
+          end
+          g.arc("line", "open", x + w / 2, base - h * 0.45, w * 0.36, math.pi, 2 * math.pi)
+          g.setLineWidth(1)
+        else
+          g.arc("fill", "pie", x + w / 2, base - h * 0.45, w * 0.36, math.pi, 2 * math.pi)
+          g.rectangle("fill", x + w / 2 - 4, base - h * 0.45 - w * 0.36 - 12, 8, 14)
+          g.rectangle("fill", x + w / 2 - 1, base - h * 0.45 - w * 0.36 - 22, 2, 10)
+        end
       elseif d.kind == "cypress" then
         g.setColor(far and {0.32, 0.36, 0.36} or {0.12, 0.16, 0.12})
         g.ellipse("fill", x + w / 2, base - h / 2, w / 2, h / 2)
@@ -1070,11 +1147,32 @@ function Game:drawBackground()
       elseif d.kind == "tower" then
         g.rectangle("fill", x, base - h, w, h)
         for k = 0, 2 do g.rectangle("fill", x - 2 + k * (w / 2.5), base - h - 8, w / 4, 8) end
+      elseif d.kind == "crane" then
+        -- treadwheel crane
+        g.setLineWidth(4)
+        g.line(x + w * 0.2, base, x + w * 0.35, base - h)
+        g.line(x + w * 0.5, base, x + w * 0.35, base - h)
+        g.line(x + w * 0.35, base - h, x + w, base - h + 30)
+        g.setLineWidth(1)
+        g.line(x + w, base - h + 30, x + w, base - h * 0.4)
+        g.circle("line", x + w * 0.35, base - 30, 24)
+      elseif d.kind == "palazzo" then
+        -- Venetian gothic facade with pointed windows
+        g.rectangle("fill", x, base - h, w, h)
+        g.setColor(far and {0.55, 0.42, 0.48} or {0.9, 0.62, 0.32})
+        for wx = x + 10, x + w - 18, 18 do
+          for wy = base - h + 16, base - 40, 34 do
+            if d.lit or far then
+              g.rectangle("fill", wx, wy + 4, 8, 14)
+              g.polygon("fill", wx, wy + 4, wx + 8, wy + 4, wx + 4, wy - 2)
+            end
+          end
+        end
       else
         g.rectangle("fill", x, base - h, w, h)
         g.polygon("fill", x - 6, base - h, x + w + 6, base - h, x + w / 2, base - h - 22)
       end
-      if d.lit and not far and d.kind ~= "cypress" then
+      if d.lit and not far and d.kind ~= "cypress" and d.kind ~= "palazzo" and d.kind ~= "crane" then
         g.setColor(1, 0.72, 0.32, 0.85)
         local wx, wy = x + w * 0.35, base - h * 0.6
         g.rectangle("fill", wx, wy, 5, 8)
@@ -1084,16 +1182,147 @@ function Game:drawBackground()
   end
 end
 
--- Travertine masonry with chiaroscuro shading; marble floor in the arena; wooden scaffolds.
+function Game:drawBackground()
+  local g = love.graphics
+  local L = self.level
+  local st = L.st
+  local cam, t = self.cam.x, self.time
+  if st.id == "catacombe" then
+    g.setColor(0.09, 0.065, 0.055)
+    g.rectangle("fill", 0, 0, SW, SH)
+    -- receding arcades of bone niches
+    for layer = 1, 2 do
+      local p = layer == 1 and 0.2 or 0.45
+      local span = layer == 1 and 180 or 260
+      local off = -(cam * p) % span
+      for x = off - span, SW + span, span do
+        local base = SH
+        local pc = layer == 1 and {0.13, 0.095, 0.08} or {0.17, 0.12, 0.1}
+        g.setColor(pc)
+        g.rectangle("fill", x, 0, span * 0.22, base)
+        g.setColor(layer == 1 and {0.06, 0.045, 0.04} or {0.08, 0.06, 0.05})
+        local nx, nw = x + span * 0.3, span * 0.6
+        g.rectangle("fill", nx, 210, nw, base - 210)
+        g.arc("fill", "pie", nx + nw / 2, 210, nw / 2, math.pi, 2 * math.pi)
+        if layer == 2 then
+          for row = 0, 4 do
+            for k = 0, 4 do
+              local sx, sy = nx + 14 + k * (nw - 28) / 4, 260 + row * 70
+              g.setColor(0.42, 0.38, 0.32)
+              g.circle("fill", sx, sy, 7)
+              g.setColor(0.08, 0.06, 0.05)
+              g.circle("fill", sx - 2.5, sy - 1, 1.8)
+              g.circle("fill", sx + 2.5, sy - 1, 1.8)
+            end
+          end
+        end
+      end
+    end
+    return
+  elseif st.id == "palazzo" then
+    g.setColor(0.33, 0.08, 0.08)
+    g.rectangle("fill", 0, 0, SW, SH)
+    -- damask
+    local off = -(cam * 0.25) % 48
+    g.setColor(0.4, 0.11, 0.1)
+    for x = off - 48, SW, 48 do
+      for y = 0, SH, 48 do
+        g.polygon("fill", x + 24, y + 8, x + 34, y + 24, x + 24, y + 40, x + 14, y + 24)
+      end
+    end
+    -- pilasters, windows and paintings
+    local span = 320
+    local o2 = -(cam * 0.4) % span
+    for x = o2 - span, SW + span, span do
+      g.setColor(0.72, 0.6, 0.38)
+      g.rectangle("fill", x, 0, 26, SH)
+      g.setColor(0.55, 0.43, 0.25)
+      g.rectangle("fill", x - 6, 120, 38, 14)
+      local wx = x + 90
+      g.setColor(0.12, 0.14, 0.28)
+      g.rectangle("fill", wx, 180, 120, 300)
+      g.arc("fill", "pie", wx + 60, 180, 60, math.pi, 2 * math.pi)
+      g.setColor(0.95, 0.92, 0.8)
+      g.circle("fill", wx + 80, 170, 12)
+      g.setColor(D.gold)
+      g.setLineWidth(4)
+      g.rectangle("line", wx, 180, 120, 300)
+      g.arc("line", "open", wx + 60, 180, 60, math.pi, 2 * math.pi)
+      g.line(wx + 60, 120, wx + 60, 480)
+      g.line(wx, 330, wx + 120, 330)
+      g.setLineWidth(1)
+    end
+    return
+  end
+
+  skyGradient(g, st.sky)
+  local sunY = st.id == "cantiere" and 180 or 470
+  local sx = 930 - cam * 0.015
+  g.setBlendMode("add")
+  local glow = st.id == "cantiere" and 0.35 or 1
+  for k = 1, 5 do
+    g.setColor(0.07 * glow, 0.05 * glow, 0.018 * glow)
+    g.circle("fill", sx, sunY, 40 + k * 22)
+  end
+  g.setBlendMode("alpha")
+  g.setColor(1, 0.94, 0.75)
+  g.circle("fill", sx, sunY, 42)
+  for _, c in ipairs(self.clouds) do
+    local cx = (c.x - cam * c.p - t * 6 * c.s) % 2400 - 400
+    g.setColor(1, 0.95, 0.86, st.id == "cantiere" and 0.45 or 0.22)
+    g.ellipse("fill", cx, c.y, 90 * c.s, 18 * c.s)
+    g.ellipse("fill", cx + 40 * c.s, c.y - 10 * c.s, 60 * c.s, 16 * c.s)
+    g.ellipse("fill", cx - 50 * c.s, c.y + 4 * c.s, 50 * c.s, 12 * c.s)
+  end
+  if st.id ~= "laguna" then
+    local hx = cam * 0.06
+    g.setColor(st.id == "cantiere" and {0.6, 0.66, 0.62} or {0.56, 0.5, 0.52})
+    for x = 0, SW, 4 do
+      local wx = x + hx
+      local h = 120 + math.sin(wx * 0.004) * 40 + math.sin(wx * 0.011 + 1.3) * 18
+      g.rectangle("fill", x, SH - h, 5, h)
+    end
+  end
+  self:drawSkyline()
+  if st.id == "laguna" then
+    -- open lagoon water behind everything
+    g.setColor(0.2, 0.3, 0.4)
+    g.rectangle("fill", 0, SH - 95, SW, 95)
+    g.setColor(0.95, 0.7, 0.5, 0.35)
+    for i = 0, 12 do
+      local y = SH - 90 + i * 7
+      local o = math.sin(t * 1.5 + i) * 30
+      g.rectangle("fill", sx - 60 + o - i * 3, y, 120 + i * 6, 2)
+    end
+  end
+end
+
+-- Masonry, columns, spikes and scaffolds, tinted by the Canto's stone.
 function Game:drawLevel()
   local g = love.graphics
   local L, T = self.level, self.level.TILE
+  local st = L.st
+  local stone, cornice = st.stone, st.cornice
+  local marbleTop = st.id == "palazzo"
   local c1 = math.max(1, math.floor(self.cam.x / T))
   local c2 = math.min(L.W, c1 + math.ceil(SW / T) + 2)
+  if st.water then
+    -- canal water in front of the backdrop, behind the stonework
+    local wy = (L.H - 2.4) * T
+    g.setColor(0.16, 0.27, 0.33)
+    g.rectangle("fill", self.cam.x - 20, wy, SW + 40, SH)
+    g.setColor(0.5, 0.65, 0.7, 0.45)
+    for i = 0, 3 do
+      local y = wy + 6 + i * 14
+      for x = math.floor(self.cam.x / 64) * 64, self.cam.x + SW, 64 do
+        g.rectangle("fill", x + math.sin(self.time * 2 + x * 0.05 + i) * 12, y, 26, 2)
+      end
+    end
+  end
   for c = c1, c2 do
     local col = L.tiles[c]
     local px = (c - 1) * T
-    local arena = px >= L.arenaX - T
+    local arena = L.arenaX and px >= L.arenaX - T
     local gate = c == L.gateCol and L.gateClosed
     local depth = 0
     for r = 1, L.H do
@@ -1104,48 +1333,181 @@ function Game:drawLevel()
           g.setColor(0.13, 0.12, 0.13)
           for bx = 3, T - 3, 9 do g.rectangle("fill", px + bx, py, 4, T) end
           g.rectangle("fill", px, py + 12, T, 4)
-          if r == L.arenaFloor - 1 then
-            g.setColor(0.13, 0.12, 0.13)
-            for bx = 3, T - 3, 9 do g.polygon("fill", px + bx, py + T, px + bx + 2, py + T + 6, px + bx + 4, py + T) end
-          end
         else
-          local top = (col[r - 1] or 0) ~= 1
+          local above = col[r - 1] or 0
+          local top = above ~= 1 and above ~= 3
+          local under = (col[r + 1] or 0) == 0 and r < L.H
           if top then depth = 0 else depth = depth + 1 end
           local shade = math.max(0.35, 1 - depth * 0.11)
+          if st.ceiling and r < 8 then shade = 0.55 end
           local v = ((c * 7 + r * 13) % 5) * 0.012
-          if arena and top then
+          if (arena or marbleTop) and top then
             if (c + r) % 2 == 0 then g.setColor(0.9, 0.87, 0.8) else g.setColor(0.58, 0.24, 0.2) end
             g.rectangle("fill", px, py, T, T)
             g.setColor(0.3, 0.22, 0.18, 0.5)
             g.rectangle("fill", px, py + T - 3, T, 3)
           else
-            g.setColor((0.62 + v) * shade, (0.53 + v) * shade, (0.41 + v) * shade)
+            g.setColor((stone[1] + v) * shade, (stone[2] + v) * shade, (stone[3] + v) * shade)
             g.rectangle("fill", px, py, T, T)
-            g.setColor(0.3 * shade, 0.24 * shade, 0.18 * shade)
+            g.setColor(stone[1] * 0.48 * shade, stone[2] * 0.45 * shade, stone[3] * 0.44 * shade)
             g.rectangle("fill", px, py + 15, T, 2)
             g.rectangle("fill", px + ((c + r) % 2 == 0 and 0 or 16), py, 2, 15)
             g.rectangle("fill", px + ((c + r) % 2 == 0 and 16 or 0), py + 17, 2, 15)
-            if top then
-              g.setColor(0.92, 0.87, 0.76)
+            if top and not (st.ceiling and r == 1) then
+              g.setColor(cornice)
               g.rectangle("fill", px, py, T, 6)
-              g.setColor(0.38, 0.3, 0.22)
+              g.setColor(stone[1] * 0.55, stone[2] * 0.5, stone[3] * 0.48)
               g.rectangle("fill", px, py + 6, T, 2)
+            end
+            if under and st.ceiling then
+              g.setColor(0.05, 0.035, 0.03, 0.7)
+              g.rectangle("fill", px, py + T - 4, T, 4)
             end
           end
         end
+      elseif t == 3 then
+        g.setColor(stone[1] * 0.5, stone[2] * 0.48, stone[3] * 0.46)
+        g.rectangle("fill", px, py + 18, T, T - 18)
+        g.setColor(0.62, 0.62, 0.66)
+        for k = 0, 3 do
+          local sx = px + 4 + k * 8
+          g.polygon("fill", sx - 4, py + 20, sx, py + 2, sx + 4, py + 20)
+        end
+        g.setColor(0.6, 0.1, 0.1, 0.8)
+        for k = 0, 3 do g.rectangle("fill", px + 3 + k * 8, py + 3, 2, 3) end
+      elseif t == 4 then
+        local top = (col[r - 1] or 0) ~= 4
+        if st.water then
+          -- striped Venetian mooring post
+          g.setColor(((r % 2 == 0) and {0.92, 0.88, 0.8}) or {0.2, 0.3, 0.55})
+          g.rectangle("fill", px + 6, py, T - 12, T)
+          if top then
+            g.setColor(0.7, 0.55, 0.3)
+            g.rectangle("fill", px + 2, py, T - 4, 6)
+          end
+        else
+          -- fluted marble column with a gilded capital
+          g.setColor(0.86, 0.84, 0.78)
+          g.rectangle("fill", px + 4, py, T - 8, T)
+          g.setColor(0.7, 0.68, 0.62)
+          for k = 0, 3 do g.rectangle("fill", px + 8 + k * 5, py, 1.5, T) end
+          if top then
+            g.setColor(D.gold)
+            g.rectangle("fill", px, py, T, 7)
+            g.setColor(0.92, 0.9, 0.84)
+            g.rectangle("fill", px + 2, py + 7, T - 4, 3)
+          end
+        end
       elseif t == 2 then
-        g.setColor(0.52, 0.34, 0.18)
-        g.rectangle("fill", px, py, T, 8)
-        g.setColor(0.36, 0.22, 0.11)
-        g.rectangle("fill", px, py + 6, T, 2)
-        g.rectangle("fill", px + 6, py + 3, 10, 1)
-        if c % 2 == 0 then
-          g.setColor(0.4, 0.26, 0.13)
-          g.rectangle("fill", px + 13, py + 8, 6, 12)
+        if marbleTop then
+          g.setColor(0.9, 0.87, 0.8)
+          g.rectangle("fill", px, py, T, 7)
+          g.setColor(D.gold)
+          g.rectangle("fill", px, py + 7, T, 2)
+          for bx = 4, T - 4, 9 do g.rectangle("fill", px + bx, py + 9, 3, 9) end
+        else
+          g.setColor(0.52, 0.34, 0.18)
+          g.rectangle("fill", px, py, T, 8)
+          g.setColor(0.36, 0.22, 0.11)
+          g.rectangle("fill", px, py + 6, T, 2)
+          g.rectangle("fill", px + 6, py + 3, 10, 1)
+          if c % 2 == 0 then
+            g.setColor(0.4, 0.26, 0.13)
+            g.rectangle("fill", px + 13, py + 8, 6, 12)
+          end
         end
       else
         depth = 0
       end
+    end
+  end
+end
+
+function Game:drawMoversAndProps()
+  local g = love.graphics
+  local L = self.level
+  local x0, x1 = self.cam.x - 200, self.cam.x + SW + 200
+  for _, m in ipairs(L.movers) do
+    local mx, my = L:moverPos(m)
+    if mx > x0 and mx < x1 then
+      if m.kind == "gondola" then
+        g.setColor(0.08, 0.06, 0.06)
+        g.polygon("fill", mx - 10, my - 6, mx + m.w + 10, my - 6, mx + m.w - 6, my + 10, mx + 6, my + 10)
+        g.polygon("fill", mx + m.w + 6, my - 6, mx + m.w + 18, my - 22, mx + m.w + 14, my - 4)
+        g.setColor(0.75, 0.6, 0.3)
+        g.rectangle("fill", mx, my - 2, m.w, 3)
+        g.setColor(0.45, 0.3, 0.16)
+        g.setLineWidth(2)
+        g.line(mx + 10, my - 6, mx - 4, my + 40)
+        g.setLineWidth(1)
+      elseif m.kind == "lift" then
+        g.setColor(0.35, 0.25, 0.15)
+        g.setLineWidth(2)
+        g.line(mx + 6, my, mx + 6, self.cam.y - 10)
+        g.line(mx + m.w - 6, my, mx + m.w - 6, self.cam.y - 10)
+        g.setLineWidth(1)
+        g.setColor(0.55, 0.37, 0.2)
+        g.rectangle("fill", mx, my, m.w, 10)
+        g.setColor(0.38, 0.24, 0.12)
+        g.rectangle("fill", mx, my + 10, m.w, 4)
+      else
+        -- gilded chandelier platform
+        g.setColor(0.55, 0.43, 0.22)
+        g.setLineWidth(2)
+        g.line(mx + m.w / 2, my, mx + m.w / 2, self.cam.y - 10)
+        g.setLineWidth(1)
+        g.setColor(D.gold)
+        g.rectangle("fill", mx, my, m.w, 8, 3, 3)
+        for k = 0, 4 do
+          local cx = mx + 8 + k * (m.w - 16) / 4
+          g.setColor(0.96, 0.92, 0.82)
+          g.rectangle("fill", cx - 2, my - 10, 4, 10)
+          g.setColor(1, 0.75, 0.3)
+          g.ellipse("fill", cx, my - 13, 2, 4 + math.sin(self.time * 12 + k))
+        end
+      end
+    end
+  end
+  for _, tc in ipairs(L.torches) do
+    if tc.x > x0 and tc.x < x1 then
+      g.setBlendMode("add")
+      for k = 1, 4 do
+        g.setColor(0.045, 0.025, 0.008)
+        g.circle("fill", tc.x, tc.y, 14 + k * 13 + math.sin(self.time * 9 + tc.x) * 2)
+      end
+      g.setBlendMode("alpha")
+      g.setColor(0.3, 0.22, 0.14)
+      g.rectangle("fill", tc.x - 3, tc.y, 6, 16)
+      g.setColor(1, 0.65, 0.2)
+      g.ellipse("fill", tc.x, tc.y - 5, 5, 9 + math.sin(self.time * 14 + tc.x) * 2)
+      g.setColor(1, 0.95, 0.7)
+      g.ellipse("fill", tc.x, tc.y - 3, 2, 4)
+    end
+  end
+  if L.exitX and L.exitX > x0 and L.exitX < x1 then
+    -- the Porta: a gilded archway onto the next Canto
+    local x, y = L.exitX, L.exitY
+    g.setBlendMode("add")
+    g.setColor(0.35, 0.26, 0.08)
+    g.circle("fill", x, y - 70, 90 + math.sin(self.time * 2) * 6)
+    g.setBlendMode("alpha")
+    g.setColor(1, 0.92, 0.65, 0.9)
+    g.rectangle("fill", x - 30, y - 110, 60, 110)
+    g.arc("fill", "pie", x, y - 110, 30, math.pi, 2 * math.pi)
+    g.setColor(0.8, 0.75, 0.66)
+    g.rectangle("fill", x - 50, y - 130, 20, 130)
+    g.rectangle("fill", x + 30, y - 130, 20, 130)
+    g.setColor(D.gold)
+    g.setLineWidth(5)
+    g.arc("line", "open", x, y - 110, 40, math.pi, 2 * math.pi)
+    g.setLineWidth(1)
+    g.rectangle("fill", x - 54, y - 136, 28, 8)
+    g.rectangle("fill", x + 26, y - 136, 28, 8)
+    local nxt = D.stages[L.stage + 1]
+    if nxt then
+      g.setFont(Fonts.tiny)
+      g.setColor(0.25, 0.15, 0.05)
+      g.printf(nxt.name, x - 60, y - 60, 120, "center")
     end
   end
 end
@@ -1294,6 +1656,7 @@ function Game:draw()
   g.translate(-math.floor(self.cam.x + ox), -math.floor(self.cam.y + oy))
 
   self:drawLevel()
+  self:drawMoversAndProps()
   self:drawShrinesAndPickups()
   for _, e in ipairs(self.enemies) do if e.tele then drawTele(e.tele, self.time) end end
   if self.boss then for _, t in ipairs(self.boss.teles or {}) do drawTele(t, self.time) end end
@@ -1352,7 +1715,19 @@ function Game:draw()
     g.setColor(1, 0.95, 0.8, self.flashT * 1.6)
     g.rectangle("fill", 0, 0, SW, SH)
   end
+  if self.level.st.interior then
+    -- candlelit vignette indoors
+    for i = 0, 5 do
+      g.setColor(0.02, 0.01, 0.01, 0.07)
+      g.rectangle("fill", 0, 0, SW, 40 - i * 6)
+      g.rectangle("fill", 0, SH - 40 + i * 6, SW, 40)
+    end
+  end
   self:drawHUD()
+  if self.fadeIn then
+    g.setColor(0.02, 0.01, 0.01, U.clamp(self.fadeIn, 0, 1))
+    g.rectangle("fill", 0, 0, SW, SH)
+  end
 end
 
 function Game:drawHUD()
@@ -1416,8 +1791,8 @@ function Game:drawHUD()
 
   -- journey map
   local bx, bw = SW / 2 - 250, 500
-  local total = L.arenaEndX
-  panel(bx - 14, 10, bw + 28, 30, 0.95)
+  local total = L.mapEnd
+  panel(bx - 14, 10, bw + 28, 50, 0.95)
   g.setColor(0.6, 0.5, 0.36)
   g.rectangle("fill", bx, 23, bw, 4)
   g.setColor(0.05, 0.03, 0.02)
@@ -1428,8 +1803,18 @@ function Game:drawHUD()
     g.rectangle("fill", sx - 1, 17, 3, 15)
     g.rectangle("fill", sx - 4, 21, 9, 3)
   end
-  g.setColor(CRIMSON)
-  g.rectangle("fill", bx + bw * L.arenaX / total, 18, bw * (L.arenaEndX - L.arenaX) / total, 14)
+  if L.arenaX then
+    g.setColor(CRIMSON)
+    g.rectangle("fill", bx + bw * L.arenaX / total, 18, bw * (L.arenaEndX - L.arenaX) / total, 14)
+  else
+    g.setColor(INK)
+    g.rectangle("fill", bx + bw - 6, 15, 8, 17)
+    g.arc("fill", "pie", bx + bw - 2, 15, 4, math.pi, 2 * math.pi)
+  end
+  g.setFont(Fonts.tiny)
+  g.setColor(INK)
+  local st = D.stages[self.stage]
+  g.printf(st.name .. " · " .. st.title, bx - 14, 36, bw + 28, "center")
   for _, q in ipairs(self.playerList) do
     if q.alive then
       g.setColor(q.color)
@@ -1459,6 +1844,13 @@ function Game:drawHUD()
     g.printf(self.banner.text, 3, 183, SW, "center")
     g.setColor(1, 0.85, 0.45, a)
     g.printf(self.banner.text, 0, 180, SW, "center")
+    if self.banner.sub then
+      g.setFont(Fonts.med)
+      g.setColor(0.08, 0.04, 0.02, 0.75 * a)
+      g.printf(self.banner.sub, 2, 236, SW, "center")
+      g.setColor(1, 0.95, 0.85, a)
+      g.printf(self.banner.sub, 0, 234, SW, "center")
+    end
   end
 
   if self.perkChoice then

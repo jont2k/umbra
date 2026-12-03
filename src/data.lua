@@ -67,6 +67,35 @@ D.enemies = {
   spitter = {name = "Plague Doctor", hp = 40,  w = 22, h = 34},
   shade   = {name = "Gargoyle",      hp = 36,  w = 30, h = 28},
   brute   = {name = "Landsknecht",   hp = 150, w = 38, h = 48, heavy = true},
+  bomber  = {name = "Bombardiere",   hp = 45,  w = 24, h = 34},
+}
+
+-- The five Cantos of a run. Each has its own level pieces (seg weights), foes, palette and backdrop.
+-- foes: relative spawn weights. elite: chance a foe is a gilded elite (+80% HP, +30% damage).
+D.stages = {
+  {id = "citta", name = "Canto I", title = "La Città", sub = "The rooftops of Florence", len = 175,
+   segs = {gap = 2, step = 2, bridge = 1.5, cover = 1.5, ledge = 1.5, float = 1.5},
+   foes = {crawler = 4, spitter = 2, shade = 1}, elite = 0, dark = 40,
+   sky = {{0.16, 0.22, 0.42}, {0.55, 0.45, 0.5}, {0.95, 0.72, 0.44}},
+   stone = {0.62, 0.53, 0.41}, cornice = {0.92, 0.87, 0.76}},
+  {id = "catacombe", name = "Canto II", title = "Le Catacombe", sub = "The bone halls beneath the city", len = 185,
+   segs = {corridor = 3, spikepit = 2, gap = 1.5, step = 1.5, cover = 1.5, ledge = 1, bridge = 1},
+   foes = {crawler = 4, spitter = 2, shade = 2, brute = 1}, elite = 0.05, dark = 48, interior = true, ceiling = true,
+   stone = {0.44, 0.29, 0.22}, cornice = {0.58, 0.47, 0.38}},
+  {id = "cantiere", name = "Canto III", title = "Il Cantiere", sub = "The unfinished cathedral", len = 195,
+   segs = {climb = 2.5, lift = 2, bridge = 2, step = 1.5, float = 1.5, gap = 1, cover = 1},
+   foes = {crawler = 3, spitter = 2, shade = 2, brute = 1.5, bomber = 2}, elite = 0.1, dark = 55,
+   sky = {{0.32, 0.5, 0.78}, {0.68, 0.76, 0.86}, {0.98, 0.9, 0.74}},
+   stone = {0.78, 0.68, 0.52}, cornice = {0.96, 0.91, 0.8}},
+  {id = "laguna", name = "Canto IV", title = "La Laguna", sub = "The drowned canals", len = 205,
+   segs = {gondola = 2.5, pali = 2, bridge = 1.5, gap = 1.5, cover = 1.5, ledge = 1, float = 1},
+   foes = {crawler = 3, spitter = 2.5, shade = 2.5, brute = 1.5, bomber = 2}, elite = 0.16, dark = 62, water = true,
+   sky = {{0.24, 0.18, 0.38}, {0.74, 0.44, 0.5}, {0.98, 0.64, 0.44}},
+   stone = {0.62, 0.33, 0.27}, cornice = {0.94, 0.92, 0.86}},
+  {id = "palazzo", name = "Canto V", title = "Il Palazzo", sub = "The hall of the Devourer", len = 185,
+   segs = {colonnade = 2.5, hall = 2, spikepit = 1.5, cover = 1.5, ledge = 1.5, step = 1, gap = 1},
+   foes = {crawler = 3, spitter = 2.5, shade = 2, brute = 2, bomber = 2}, elite = 0.24, dark = 70, interior = true, final = true,
+   stone = {0.5, 0.5, 0.53}, cornice = {0.92, 0.9, 0.86}},
 }
 
 -- Shared palette

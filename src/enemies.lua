@@ -8,12 +8,12 @@ local E = {}
 local nextId = 0
 function E.resetIds() nextId = 0 end
 
-function E.new(kind, x, y, hpMul)
+function E.new(kind, x, y, hpMul, elite)
   local d = D.enemies[kind]
   nextId = nextId + 1
-  local hp = math.floor(d.hp * (hpMul or 1))
+  local hp = math.floor(d.hp * (hpMul or 1) * (elite and 1.8 or 1))
   local e = {id = nextId, kind = kind, w = d.w, h = d.h, hp = hp, maxHp = hp, vx = 0, vy = 0, kbx = 0,
-             state = "idle", t = 0, face = -1, stun = 0, flash = 0, cd = 0.4 + love.math.random() * 0.8}
+             state = "idle", t = 0, face = -1, stun = 0, flash = 0, cd = 0.4 + love.math.random() * 0.8, elite = elite or nil}
   e.x, e.y = x - d.w / 2, y - d.h
   return e
 end
@@ -185,6 +185,43 @@ function E.brute(e, dt, game)
   gravity(e, dt, game)
 end
 
+-- Bombardiere: lights a fuse while a blast circle marks where the bomb will land, then lobs it.
+function E.bomber(e, dt, game)
+  local L = game.level
+  local cx, cy = e.x + e.w / 2, e.y + 8
+  if e.state == "idle" then
+    local p = game:nearestPlayer(cx, cy, 480)
+    if p and e.cd <= 0 then
+      e.state, e.t, e.target = "aim", 0.85, p.id
+      e.tx, e.ty = p:cx(), (L:groundBelow(p:cx(), p.y) or (p.y + p.h))
+    end
+  elseif e.state == "aim" then
+    local p = game:playerById(e.target)
+    if e.t > 0.35 and p and p.alive then
+      e.tx = U.lerp(e.tx, p:cx(), math.min(1, dt * 8))
+      e.ty = L:groundBelow(e.tx, p.y) or e.ty
+    end
+    e.face = e.tx >= cx and 1 or -1
+    e.tele = {k = "circle", x = e.tx, y = e.ty, r = 64, p = U.clamp(1 - e.t / 0.85, 0, 1) * 0.6, lock = e.t <= 0.35}
+    if e.t <= 0 then
+      local T = 0.85
+      local g = 900
+      local vx = (e.tx - cx) / T
+      local vy = (e.ty - 6 - cy - 0.5 * g * T * T) / T
+      local s = {x = cx, y = cy, vx = vx, vy = vy, r = 8, dmg = 20, life = T, isShot = true, g = g, explode = 64, ownerId = e.id, bomb = true}
+      game.eshots[#game.eshots + 1] = s
+      e.state, e.t = "throw", T
+      e.tele.lock = true
+    end
+  elseif e.state == "throw" then
+    -- keep the landing zone visible until the bomb bursts
+    e.tele.p = U.clamp(0.6 + (1 - e.t / 0.85) * 0.4, 0, 1)
+    if e.t <= 0 then e.state, e.cd, e.tele = "idle", 2.0 + love.math.random(), nil end
+  end
+  e.vx = 0
+  gravity(e, dt, game)
+end
+
 ----------------------------------------------------------------------------- drawing
 function E.draw(e, time)
   local g = love.graphics
@@ -196,6 +233,11 @@ function E.draw(e, time)
   local sh = winding and math.sin(time * 60) * 1.5 or 0
   local f = e.face or 1
   local eye = winding and {1, 0.25, 0.1} or {0.95, 0.55, 0.15}
+  if e.elite then
+    g.setColor(1, 0.8, 0.3, 0.35 + math.sin(time * 6 + e.id) * 0.15)
+    g.ellipse("fill", cx, y + h, w * 0.75, 6)
+    eye = {1, 0.85, 0.3}
+  end
 
   if e.kind == "crawler" then
     -- shadow hound
@@ -276,6 +318,30 @@ function E.draw(e, time)
     g.setLineWidth(1)
     col(0.35, 0.35, 0.4)
     g.circle("fill", ex, ey, 8)
+  elseif e.kind == "bomber" then
+    -- grenadier: buff coat, morion, round bomb
+    col(0.35, 0.27, 0.18)
+    g.rectangle("fill", x + 3, y + 12, w - 6, h - 20, 4, 4)
+    col(0.22, 0.16, 0.12)
+    g.rectangle("fill", x + 5, y + h - 8, 5, 8)
+    g.rectangle("fill", x + w - 10, y + h - 8, 5, 8)
+    col(0.85, 0.72, 0.58)
+    g.circle("fill", cx + sh, y + 8, 6)
+    col(0.5, 0.5, 0.55)
+    g.arc("fill", "pie", cx + sh, y + 5, 9, math.pi, 2 * math.pi)
+    g.setColor(eye)
+    g.rectangle("fill", cx + f * 2 - 2 + sh, y + 7, 4, 2)
+    if e.state == "aim" then
+      local bx, by = cx - f * 10, y + 2
+      g.setColor(0.08, 0.07, 0.07)
+      g.circle("fill", bx, by, 7)
+      g.setColor(1, 0.8, 0.3)
+      g.circle("fill", bx + 3, by - 7, 2 + math.sin(time * 40))
+    end
+  end
+  if e.elite then
+    g.setColor(1, 0.82, 0.3)
+    g.polygon("fill", cx - 6, y - 6, cx - 6, y - 12, cx - 3, y - 9, cx, y - 13, cx + 3, y - 9, cx + 6, y - 12, cx + 6, y - 6)
   end
 
   if (e.stun or 0) > 0 then

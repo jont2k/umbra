@@ -28,7 +28,7 @@ local function step(e, L, dt, drop)
     local surface = (ty - 1) * T
     for tx = tx1, tx2 do
       local t = L:get(tx, ty)
-      if t == 1 or (t == 2 and not drop and e.y + e.h <= surface + 0.5) then
+      if (t ~= 0 and t ~= 2) or (t == 2 and not drop and e.y + e.h <= surface + 0.5) then
         ny = surface - e.h; e.vy = 0; e.onGround = true; break
       end
     end
@@ -42,12 +42,32 @@ local function step(e, L, dt, drop)
 end
 
 function Phys.move(e, L, dt, drop)
+  -- ride along with the moving platform we stood on last frame
+  if e.ride then
+    local x1, y1 = L:moverPos(e.ride, L.clock - dt)
+    local x2, y2 = L:moverPos(e.ride, L.clock)
+    local nx, ny = e.x + (x2 - x1), e.y + (y2 - y1)
+    if not L:rectSolid(nx, ny, e.w, e.h) then e.x, e.y = nx, ny end
+  end
+  e.ride = nil
   e.onGround = false
   e.wallHit = nil
+  local prevBottom = e.y + e.h
   local d = math.max(math.abs(e.vx), math.abs(e.vy)) * dt
   local steps = math.max(1, math.ceil(d / 10))
   local sdt = dt / steps
   for _ = 1, steps do step(e, L, sdt, drop) end
+  -- land on moving platforms (one-way, from above)
+  if L.movers[1] and e.vy >= 0 and not drop then
+    local bottom = e.y + e.h
+    for _, m in ipairs(L.movers) do
+      local mx, my = L:moverPos(m)
+      if e.x + e.w > mx + 2 and e.x < mx + m.w - 2 and bottom >= my - 1 and prevBottom <= my + 8 then
+        e.y, e.vy, e.onGround, e.ride = my - e.h, 0, true, m
+        break
+      end
+    end
+  end
 end
 
 return Phys
