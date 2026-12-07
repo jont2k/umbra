@@ -1,5 +1,6 @@
--- The Devourer: arena boss. All attacks show a telegraph (self.teles) before going live (t.on = true).
+-- The Hollow Sun: final boss. All attacks show a telegraph (self.teles) before going live (t.on = true).
 local U = require "src.util"
+local D = require "src.data"
 
 local Boss = {}
 Boss.__index = Boss
@@ -10,7 +11,7 @@ function Boss.new(game)
   local n = #game.playerList
   local b = setmetatable({}, Boss)
   b.x, b.y, b.r = L.bossX, -100, 62
-  b.isBoss = true
+  b.isBoss, b.kind, b.title = true, "divoratore", D.bossNames.divoratore
   b.homeY = L.arenaY - 250 -- low enough that jump attacks connect
   b.maxHp = math.floor(1600 * (1 + 0.7 * (n - 1)))
   b.hp = b.maxHp
@@ -21,7 +22,7 @@ function Boss.new(game)
 end
 
 function Boss.fromSnap(r)
-  local b = setmetatable({r = 62, anim = 0, flash = 0, teles = {}}, Boss)
+  local b = setmetatable({r = 62, anim = 0, flash = 0, teles = {}, kind = "divoratore", title = D.bossNames.divoratore, isBoss = true}, Boss)
   b:applySnap(r)
   return b
 end
@@ -33,10 +34,13 @@ function Boss:applySnap(r)
 end
 
 function Boss:snap()
-  return {x = self.x, y = self.y, h = self.hp, m = self.maxHp, s = self.state, ph = self.phase, tl = self.teles}
+  return {k = "divoratore", x = self.x, y = self.y, h = self.hp, m = self.maxHp, s = self.state, ph = self.phase, tl = self.teles}
 end
 
 function Boss:vulnerable() return self.state ~= "intro" and self.state ~= "dying" and self.hp > 0 end
+function Boss:hitCircles() return {{self.x, self.y, self.r}} end
+function Boss:damageMul() return self.state == "stagger" and 1.5 or 1 end
+function Boss:onParried(game) if self.state == "slamDrop" then self:stagger(game) end end
 
 -- Parrying the slam knocks the Devourer to the floor, dazed and taking extra damage.
 function Boss:stagger(game)
@@ -128,7 +132,7 @@ function Boss:update(dt, game)
   if self.phase == 1 and self.hp <= self.maxHp * 0.5 and self.state ~= "dying" then
     self.phase = 2
     game:fxEvent({k = "shake", a = 14})
-    game:fxEvent({k = "banner", text = "The Devourer is enraged!"})
+    game:fxEvent({k = "banner", text = "The Hollow Sun flares!"})
   end
   if self.dur then
     local p = U.clamp(1 - self.t / self.dur, 0, 1)
@@ -231,62 +235,92 @@ function Boss:update(dt, game)
     if love.math.random() < dt * 10 then
       game:fxEvent({k = "boom", x = self.x + love.math.random(-60, 60), y = self.y + love.math.random(-60, 60), r = 70})
     end
-    if self.t <= 0 then game:endGame("win") end
+    if self.t <= 0 then game:bossDefeated() end
   end
 end
 
+-- The Hollow Sun: an eclipsed sun of black glass wreathed in a violet corona, ringed by orbiting
+-- sigils, with one great slitted eye that tracks you.
 function Boss:draw(game, time)
   local g = love.graphics
   local x, y, r = self.x, self.y, self.r
   local rage = self.phase == 2
   if self.state == "dying" and math.floor(time * 16) % 2 == 0 then return end
-  local gold = rage and {0.85, 0.22, 0.12} or {0.88, 0.68, 0.26}
-  -- gilded corona (like a painted sun-burst halo)
+  local glow = rage and {1, 0.35, 0.55} or {0.72, 0.45, 1}
+  -- corona: flickering rays
   g.setBlendMode("add")
-  g.setColor(gold[1] * 0.12, gold[2] * 0.1, gold[3] * 0.06)
-  g.circle("fill", x, y, r + 22 + math.sin(time * 3) * 4)
-  g.setBlendMode("alpha")
-  local rays = 24
-  for i = 1, rays do
-    local a = i / rays * TAU + time * (rage and 0.6 or 0.3)
-    local long = (i % 2 == 0) and 34 or 20
-    local len = r + long + math.sin(time * 4 + i) * 5
-    local wd = 0.09
-    g.setColor(gold[1], gold[2], gold[3], 0.95)
-    g.polygon("fill", x + math.cos(a - wd) * (r - 2), y + math.sin(a - wd) * (r - 2),
-                      x + math.cos(a) * len, y + math.sin(a) * len,
-                      x + math.cos(a + wd) * (r - 2), y + math.sin(a + wd) * (r - 2))
+  for k = 0, 23 do
+    local a = k / 24 * TAU + time * 0.15
+    local len = r + 26 + math.sin(time * 3 + k * 1.7) * 10 + (k % 2) * 14
+    g.setColor(glow[1] * 0.25, glow[2] * 0.25, glow[3] * 0.25)
+    g.polygon("fill", x + math.cos(a - 0.07) * r, y + math.sin(a - 0.07) * r, x + math.cos(a) * len, y + math.sin(a) * len,
+      x + math.cos(a + 0.07) * r, y + math.sin(a + 0.07) * r)
   end
-  -- the black sun
-  g.setColor(0.03, 0.02, 0.02)
+  g.setColor(glow[1] * 0.16, glow[2] * 0.12, glow[3] * 0.16)
+  g.circle("fill", x, y, r + 34 + math.sin(time * 3) * 5)
+  g.setBlendMode("alpha")
+  -- orbiting sigil ring (back half)
+  local spin = time * (rage and 1.4 or 0.7)
+  g.setColor(D.brass[1], D.brass[2], D.brass[3], 0.55)
+  g.setLineWidth(3)
+  g.ellipse("line", x, y, r + 30, (r + 30) * 0.35)
+  g.setLineWidth(1)
+  -- the black orb with a bright rim
+  g.setColor(0.04, 0.03, 0.07)
   g.circle("fill", x, y, r)
+  g.setColor(glow[1], glow[2], glow[3], 0.9)
   g.setLineWidth(4)
-  g.setColor(gold)
   g.circle("line", x, y, r)
   g.setLineWidth(1)
-  g.setColor(gold[1], gold[2], gold[3], 0.5)
-  g.circle("line", x, y, r - 8)
-  -- eye
+  g.setColor(1, 0.95, 1, 0.7)
+  g.arc("line", "open", x, y, r - 3, math.pi * 1.1, math.pi * 1.5)
+  -- cracks of light
+  g.setColor(glow[1], glow[2], glow[3], 0.6 + 0.3 * math.sin(time * 5))
+  for k = 0, 4 do
+    local a = k / 5 * TAU + 0.4
+    g.line(x + math.cos(a) * r, y + math.sin(a) * r, x + math.cos(a + 0.15) * r * 0.7, y + math.sin(a + 0.15) * r * 0.7,
+      x + math.cos(a - 0.05) * r * 0.5, y + math.sin(a - 0.05) * r * 0.5)
+  end
+  -- the eye
   local p = game:nearestPlayer(x, y, 99999)
   local ea = p and U.atan2(p:cy() - y, p:cx() - x) or math.pi / 2
   local charging = self.state and self.state:find("Tele") ~= nil
   local dazed = self.state == "stagger"
-  local open = dazed and 0.08 or (0.36 + (charging and 0.08 or 0) + math.sin(time * 2) * 0.03)
-  g.setColor(0.95, 0.9, 0.78)
+  local open = dazed and 0.08 or (0.34 + (charging and 0.1 or 0) + math.sin(time * 2) * 0.03)
+  g.setColor(0.02, 0.01, 0.03)
+  g.ellipse("fill", x, y, r * 0.62, r * (open + 0.08))
+  g.setColor(charging and 1 or 0.95, charging and 0.4 or 0.85, charging and 0.3 or 0.55)
   g.ellipse("fill", x, y, r * 0.56, r * open)
   if not dazed then
-    g.setColor(charging and 0.85 or 0.6, 0.12, 0.08)
-    g.circle("fill", x + math.cos(ea) * r * 0.2, y + math.sin(ea) * r * 0.12, r * 0.22)
-    g.setColor(gold)
-    g.circle("line", x + math.cos(ea) * r * 0.2, y + math.sin(ea) * r * 0.12, r * 0.22)
-    g.setColor(0, 0, 0)
-    g.circle("fill", x + math.cos(ea) * r * 0.24, y + math.sin(ea) * r * 0.14, r * 0.1)
+    local ix, iy = x + math.cos(ea) * r * 0.2, y + math.sin(ea) * r * 0.12
+    g.setColor(glow)
+    g.circle("fill", ix, iy, r * 0.16)
+    g.setColor(0.02, 0.01, 0.03)
+    g.ellipse("fill", ix, iy, r * 0.04, r * 0.14)
   else
-    g.setColor(1, 0.85, 0.35)
+    g.setColor(1, 0.92, 0.5)
     for i = 0, 3 do
       local a = time * 4 + i * 1.57
-      g.circle("fill", x + math.cos(a) * (r + 10), y - r - 6 + math.sin(a) * 6, 4)
+      local sx, sy = x + math.cos(a) * (r + 10), y - r - 6 + math.sin(a) * 6
+      g.polygon("fill", sx, sy - 4, sx + 1.5, sy - 1.5, sx + 4, sy, sx + 1.5, sy + 1.5, sx, sy + 4, sx - 1.5, sy + 1.5, sx - 4, sy, sx - 1.5, sy - 1.5)
     end
+  end
+  -- orbiting sigils (front)
+  for i = 0, 7 do
+    local a = i / 8 * TAU + spin
+    local sx, sy = x + math.cos(a) * (r + 30), y + math.sin(a) * (r + 30) * 0.35
+    if math.sin(a) > -0.2 then
+      g.setColor(D.brass)
+      g.polygon("fill", sx, sy - 6, sx + 5, sy, sx, sy + 6, sx - 5, sy)
+      g.setColor(glow)
+      g.circle("fill", sx, sy, 1.8)
+    end
+  end
+  -- drifting embers of shadow
+  for i = 1, 6 do
+    local k = (time * 0.5 + i / 6) % 1
+    g.setColor(glow[1], glow[2], glow[3], (1 - k) * 0.6)
+    g.circle("fill", x + math.sin(i * 2.3 + time) * r * 0.9, y + r - k * r * 2.4, 2 + (1 - k) * 2)
   end
   if self.flash > 0 then
     g.setColor(1, 1, 1, 0.5)

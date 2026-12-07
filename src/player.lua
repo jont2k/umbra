@@ -1,4 +1,4 @@
--- Player: movement, melee combos, parry, skills, virtues. Only the local player runs updateLocal;
+-- Player: movement, melee combos, parry, roll, gadgets, relics. Only the local player runs updateLocal;
 -- other players' avatars are driven by network positions via updateRemote.
 local U = require "src.util"
 local D = require "src.data"
@@ -8,7 +8,6 @@ local Player = {}
 Player.__index = Player
 
 local GRAV, JUMP, AIRJUMP, MAXFALL = 1800, 680, 600, 900
-local SKIN = {0.93, 0.78, 0.62}
 
 function Player.new(id, x, y, isLocal)
   local p = setmetatable({}, Player)
@@ -25,10 +24,14 @@ function Player.new(id, x, y, isLocal)
   p.swingTimer, p.comboIdx, p.comboTimer = 0, 0, 0
   p.swing = nil
   p.parryT, p.parryCd, p.riposteT = 0, 0, 0
+  p.rollT, p.rollCd, p.rollDir, p.airRolled, p.rollSpin = 0, 0, 1, false, 0
+  p.coins = 0
   p.invuln, p.dashTime, p.shieldTime, p.overTime = 0, 0, 0, 0
   p.coyote, p.jumpBuffer, p.airJumps, p.dropTimer = 0, 0, 0, 0
   p.hurt, p.hitCd = 0, 0
-  p.perks = {}
+  p.relics, p.relicList = {}, {}   -- set + ordered list of relic ids
+  p.swingCount, p.killCharge, p.barrier, p.heartUsed = 0, 0, false, false
+  p.echoes = {}
   p.stats = {dmg = 1, rate = 1, speed = 1, cd = 1, reach = 1, jumps = 0, leech = 0, darkRes = 0, parry = 1, parryHeal = 0}
   p.safeX, p.safeY = x, y
   p.onGround = false
@@ -43,9 +46,17 @@ function Player:weaponId()
   if not self.isLocal then return self.remoteWeapon or "spada" end
   return self.weapon
 end
+function Player:isRolling()
+  if self.isLocal then return self.rollT > 0 end
+  return self.remoteRoll
+end
 function Player:hasShield()
   if self.isLocal then return self.shieldTime > 0 end
   return self.remoteShield
+end
+function Player:hasBarrier()
+  if self.isLocal then return self.barrier end
+  return self.remoteBarrier
 end
 
 function Player:equip(pk)
@@ -58,22 +69,12 @@ function Player:equip(pk)
   end
 end
 
-function Player:applyPerk(id, game)
-  self.perks[#self.perks + 1] = id
-  local s = self.stats
-  if id == "vital" then
-    self.maxHp = self.maxHp + 25
-    game:localEvent("heal", {amt = 999, mh = self.maxHp})
-  elseif id == "power" then s.dmg = s.dmg + 0.2
-  elseif id == "haste" then s.rate = s.rate + 0.15
-  elseif id == "jump" then s.jumps = s.jumps + 1
-  elseif id == "reach" then s.reach = s.reach + 0.2
-  elseif id == "leech" then s.leech = s.leech + 4
-  elseif id == "swift" then s.speed = s.speed + 0.12
-  elseif id == "focus" then s.cd = s.cd * 0.8
-  elseif id == "lantern" then s.darkRes = math.min(0.8, s.darkRes + 0.4)
-  elseif id == "parry" then s.parry = s.parry + 0.5; s.parryHeal = s.parryHeal + 6
-  end
+function Player:hasRelic(id) return self.relics[id] == true end
+
+function Player:addRelic(id)
+  if not D.relicById[id] or self.relics[id] then return end
+  self.relics[id] = true
+  self.relicList[#self.relicList + 1] = id
 end
 
 function Player:updateLocal(dt, game, inp)
@@ -88,6 +89,7 @@ function Player:updateLocal(dt, game, inp)
   self.parryT = math.max(0, self.parryT - dt)
   self.parryCd = math.max(0, self.parryCd - dt)
   self.riposteT = math.max(0, self.riposteT - dt)
+  self.rollCd = math.max(0, self.rollCd - dt)
   self.hurt = math.max(0, self.hurt - dt)
   self.jumpBuffer = math.max(0, self.jumpBuffer - dt)
   self.dropTimer = math.max(0, self.dropTimer - dt)
@@ -99,7 +101,30 @@ function Player:updateLocal(dt, game, inp)
   if not self.swing then self.face = math.cos(self.aim) >= 0 and 1 or -1 end
   if not self.alive then self.vx, self.vy = 0, 0; return end
 
-  if self.dashTime > 0 then
+  -- dodge roll: Shift. Untouchable for the first part of the roll; once per jump in the air.
+  if inp.rollPressed and self.rollCd <= 0 and self.rollT <= 0 and self.dashTime <= 0 and not (not self.onGround and self.airRolled) then
+    local dir = (inp.right and 1 or 0) - (inp.left and 1 or 0)
+    self.rollDir = dir ~= 0 and dir or self.face
+    self.face = self.rollDir
+    self.rollT, self.rollCd = D.roll.time, D.roll.cd
+    self.invuln = math.max(self.invuln, D.roll.iframes)
+    self.swing, self.parryT = nil, 0
+    if not self.onGround then self.airRolled = true; self.vy = math.min(self.vy, 80) end
+    game:addParticles(self:cx(), self.y + self.h, 8, {0.6, 0.58, 0.55}, 100, 0.35)
+    if self:hasRelic("mines") then game:firePlayerShot(self, "mine", self:cx(), self.y + self.h - 8, {0}) end
+  end
+  if self.onGround then self.airRolled = false end
+
+  if self.rollT > 0 then
+    self.rollT = self.rollT - dt
+    self.rollSpin = self.rollSpin + dt * 22 * self.rollDir
+    self.vx = self.rollDir * D.roll.speed * self.stats.speed * (0.55 + 0.45 * math.max(0, self.rollT) / D.roll.time)
+    self.vy = math.min(self.vy + GRAV * dt, MAXFALL)
+    if self.onGround then self.coyote = 0.1 end
+    if self.jumpBuffer > 0 and self.coyote > 0 then
+      self.vy, self.coyote, self.jumpBuffer, self.rollT = -JUMP, 0, 0, 0 -- roll-jump keeps the momentum
+    end
+  elseif self.dashTime > 0 then
     self.dashTime = self.dashTime - dt
     self.vx, self.vy = self.dashVx, self.dashVy
     if self.dashTime <= 0 then self.vx, self.vy = self.vx * 0.35, self.vy * 0.35 end
@@ -163,6 +188,27 @@ function Player:updateLocal(dt, game, inp)
     game:localEvent("fall", {})
   end
 
+  -- ghost-blade echoes of earlier swings
+  for i = #self.echoes, 1, -1 do
+    local ec = self.echoes[i]
+    ec.t = ec.t - dt
+    if ec.t <= 0 then
+      table.remove(self.echoes, i)
+      if D.weapons[ec.wid].ranged then
+        self:loose(game, ec.wid, ec.a, ec.idx, ec.mul, true)
+      else
+        game:playerSwing(self, ec.wid, self:cx(), self:cy(), ec.a, ec.idx, ec.mul, self.stats.reach, {ghost = true})
+      end
+    end
+  end
+  if self.rollT > 0 then
+    -- Gimbal Harness: attacking mid-roll spins the blade all the way round
+    if inp.fire and self.swingTimer <= 0 and self:hasRelic("spin") then
+      self.swingTimer = 0.32
+      game:playerSwing(self, self.weapon, self:cx(), self:cy(), self.aim, 1, self.stats.dmg * 1.2, self.stats.reach, {spin = true})
+    end
+    return
+  end
   if inp.parryPressed and self.parryCd <= 0 then
     self.parryT = D.parry.window * self.stats.parry
     self.parryCd = D.parry.cd
@@ -174,25 +220,66 @@ function Player:updateLocal(dt, game, inp)
 end
 
 function Player:attack(game)
-  local w = D.weapons[self.weapon]
+  local wid = self.weapon
+  local w = D.weapons[wid]
   local rateMul = self.stats.rate * (self.overTime > 0 and 1.8 or 1)
   if self.comboTimer > 0 then self.comboIdx = self.comboIdx % w.combo + 1 else self.comboIdx = 1 end
-  local finisher = self.comboIdx == w.combo
+  local idx = self.comboIdx
+  local finisher = idx == w.combo
   self.swingTimer = w.rate / rateMul * (finisher and 1.35 or 1)
   self.comboTimer = self.swingTimer + 0.4
   local a = self.aim
   self.face = math.cos(a) >= 0 and 1 or -1
+  -- Roulette Breech: every 4th swing borrows a random other weapon at finisher power
+  self.swingCount = self.swingCount + 1
+  local opts
+  if self:hasRelic("roulette") and self.swingCount % 4 == 0 then
+    local pool = {}
+    for id in pairs(D.weapons) do if id ~= self.weapon then pool[#pool + 1] = id end end
+    table.sort(pool)
+    wid = pool[love.math.random(1, #pool)]
+    w = D.weapons[wid]
+    idx, finisher = w.combo, true
+    opts = {roulette = true}
+    game:addText(self:cx(), self.y - 34, w.name .. "!", D.brass)
+  end
   local mul = self.stats.dmg * (finisher and w.finisher or 1)
   if self.riposteT > 0 then
     mul = mul * D.parry.riposteMul
     self.riposteT = 0
   end
   if self.onGround and self.dashTime <= 0 then self.vx = self.vx + math.cos(a) * w.lunge end
-  local hit = game:playerSwing(self, self.weapon, self:cx(), self:cy(), a, self.comboIdx, mul, self.stats.reach)
+  local hit
+  if w.ranged then
+    self:loose(game, wid, a, idx, mul)
+  else
+    hit = game:playerSwing(self, wid, self:cx(), self:cy(), a, idx, mul, self.stats.reach, opts)
+  end
+  if self:hasRelic("echo") then
+    self.echoes[#self.echoes + 1] = {t = 0.16, wid = wid, a = a, idx = idx, mul = mul * 0.5}
+  end
+  if finisher and self:hasRelic("overpress") then
+    game:firePlayerShot(self, "wave", self:cx() + math.cos(a) * 20, self:cy() + math.sin(a) * 20, {a})
+  end
   -- downward strike in the air bounces you off whatever you hit
   if hit and not self.onGround and math.sin(a) > 0.5 then
     self.vy = -560
     self.airJumps = self.stats.jumps
+  end
+end
+
+-- Ranged weapons: loose an arrow / firebolt at the cursor. Finishers volley or throw a fireball.
+function Player:loose(game, wid, a, idx, mul, ghost)
+  local w = D.weapons[wid]
+  local finisher = idx == w.combo
+  local hx, hy = self:cx() + math.cos(a) * 16, self:cy() - 4 + math.sin(a) * 16
+  local bolt, angles = w.ranged, {a}
+  if finisher and w.volley then angles = {a - 0.12, a, a + 0.12}
+  elseif finisher and w.finBolt then bolt = w.finBolt end
+  game:firePlayerShot(self, bolt, hx, hy, angles, mul, ghost)
+  if not ghost then
+    self.swing = {a = a, t = 0, dur = math.min(0.22, w.rate * 0.7), idx = idx, wid = wid, shot = true}
+    self.vx = self.vx - math.cos(a) * (finisher and 90 or 30)
   end
 end
 
@@ -267,45 +354,152 @@ end
 
 ------------------------------------------------------------------------------ drawing
 -- Draws a weapon from the hand (hx, hy) pointing at angle ang. ext = extra thrust length.
-function Player.drawWeapon(wid, hx, hy, ang, ext)
+function Player.drawWeapon(wid, hx, hy, ang, ext, pull)
   local g = love.graphics
   local w = D.weapons[wid] or D.weapons.spada
   local ca, sa = math.cos(ang), math.sin(ang)
   local len = w.len + (ext or 0)
   local px, py = -sa, ca
-  local steel, gold, wood = {0.86, 0.86, 0.9}, D.gold, {0.45, 0.3, 0.16}
-  local function blade(ox, oy, l, width)
-    local tipx, tipy = ox + ca * l, oy + sa * l
-    g.setLineWidth(width)
-    g.setColor(steel)
-    g.line(ox, oy, tipx, tipy)
-    g.setLineWidth(2)
+  local steel, gold, grip = {0.82, 0.85, 0.9}, D.brass, {0.36, 0.22, 0.12}
+  local tx, ty = hx + ca * len, hy + sa * len
+  local time = love.timer and love.timer.getTime() or 0
+  if wid == "longbow" then
+    -- a tall yew bow held across the aim line, string drawn back by `pull`
+    pull = pull or 0
+    local r = 20
+    local bx, by = hx + ca * 6, hy + sa * 6
+    local tipA = {bx + px * r - ca * 4, by + py * r - sa * 4}
+    local tipB = {bx - px * r - ca * 4, by - py * r - sa * 4}
+    g.setColor(0.5, 0.32, 0.16)
+    g.setLineWidth(3)
+    g.line(tipA[1], tipA[2], bx + px * r * 0.5 + ca * 4, by + py * r * 0.5 + sa * 4, bx + ca * 5, by + sa * 5,
+      bx - px * r * 0.5 + ca * 4, by - py * r * 0.5 + sa * 4, tipB[1], tipB[2])
+    g.setLineWidth(1)
     g.setColor(gold)
-    g.line(ox - px * 5, oy - py * 5, ox + px * 5, oy + py * 5)
-    g.setColor(0.35, 0.2, 0.1)
-    g.line(ox, oy, ox - ca * 5, oy - sa * 5)
+    g.rectangle("fill", bx + ca * 3 - 2, by + sa * 3 - 2, 4, 4)
+    local nx, ny = bx - ca * (pull * 14), by - sa * (pull * 14)
+    g.setColor(0.92, 0.9, 0.8)
+    g.line(tipA[1], tipA[2], nx, ny, tipB[1], tipB[2])
+    if pull > 0.05 then
+      g.setColor(0.55, 0.4, 0.24)
+      g.setLineWidth(2)
+      g.line(nx, ny, nx + ca * 26, ny + sa * 26)
+      g.setLineWidth(1)
+      g.setColor(steel)
+      g.polygon("fill", nx + ca * 30, ny + sa * 30, nx + ca * 25 + px * 3, ny + sa * 25 + py * 3, nx + ca * 25 - px * 3, ny + sa * 25 - py * 3)
+    end
+    return
+  elseif wid == "staff" then
+    -- a gnarled staff cradling an ember
+    g.setLineWidth(3.5)
+    g.setColor(0.42, 0.28, 0.15)
+    g.line(hx - ca * 16, hy - sa * 16, tx, ty)
+    g.setLineWidth(2)
+    g.line(tx, ty, tx + ca * 6 + px * 5, ty + sa * 6 + py * 5)
+    g.line(tx, ty, tx + ca * 6 - px * 5, ty + sa * 6 - py * 5)
+    g.setLineWidth(1)
+    local ox, oy = tx + ca * 7, ty + sa * 7
+    local fl = 1 + 0.15 * math.sin(time * 12)
+    g.setBlendMode("add")
+    g.setColor(0.35, 0.12, 0.02)
+    g.circle("fill", ox, oy, 14 * fl)
+    g.setBlendMode("alpha")
+    g.setColor(1, 0.5, 0.12)
+    g.circle("fill", ox, oy, 5 * fl)
+    g.setColor(1, 0.9, 0.55)
+    g.circle("fill", ox, oy, 2.5)
+    g.setColor(gold)
+    g.rectangle("fill", hx + ca * 10 - 2, hy + sa * 10 - 2, 4, 4)
+    return
   end
   if w.pole then
+    -- moonglaive: a long ash haft and a silver crescent blade
     g.setLineWidth(3)
-    g.setColor(wood)
-    g.line(hx - ca * 14, hy - sa * 14, hx + ca * len, hy + sa * len)
-    local tx, ty = hx + ca * len, hy + sa * len
-    g.setColor(steel)
-    g.polygon("fill", tx - ca * 12 + px * 2, ty - sa * 12 + py * 2, tx + px * 11, ty + py * 11, tx - ca * 2 + px * 2, ty - sa * 2 + py * 2)
-    g.polygon("fill", tx, ty, tx + ca * 10, ty + sa * 10, tx - ca * 3 - px * 3, ty - sa * 3 - py * 3)
+    g.setColor(0.45, 0.32, 0.2)
+    g.line(hx - ca * 14, hy - sa * 14, tx, ty)
+    g.setLineWidth(1)
+    g.setColor(gold)
+    g.rectangle("fill", tx - 2, ty - 2, 4, 4)
+    g.setColor(0.8, 0.88, 1)
+    g.polygon("fill", tx + px * 7, ty + py * 7, tx + ca * 18 + px * 4, ty + sa * 18 + py * 4, tx + ca * 22, ty + sa * 22,
+      tx + ca * 12 - px * 2, ty + sa * 12 - py * 2, tx - px * 3, ty - py * 3)
+    g.setColor(0.6, 0.85, 1, 0.8)
+    g.line(tx + px * 5, ty + py * 5, tx + ca * 18 + px * 2, ty + sa * 18 + py * 2)
   elseif w.quake then
+    -- dwarven warhammer: a stout haft and a gold-banded runed head
     g.setLineWidth(3)
-    g.setColor(wood)
-    g.line(hx - ca * 4, hy - sa * 4, hx + ca * len, hy + sa * len)
-    local tx, ty = hx + ca * len, hy + sa * len
-    g.setColor(0.5, 0.5, 0.55)
-    g.polygon("fill", tx - px * 9 - ca * 5, ty - py * 9 - sa * 5, tx + px * 9 - ca * 5, ty + py * 9 - sa * 5,
-                      tx + px * 9 + ca * 5, ty + py * 9 + sa * 5, tx - px * 9 + ca * 5, ty - py * 9 + sa * 5)
+    g.setColor(0.4, 0.26, 0.14)
+    g.line(hx - ca * 4, hy - sa * 4, tx, ty)
+    g.setLineWidth(1)
+    g.push(); g.translate(tx, ty); g.rotate(ang)
+    g.setColor(0.5, 0.52, 0.58)
+    g.rectangle("fill", -7, -12, 14, 24, 2, 2)
+    g.setColor(gold)
+    g.rectangle("fill", -7, -4, 14, 3)
+    g.rectangle("fill", -7, 2, 14, 3)
+    g.setColor(0.4, 0.8, 1, 0.8)
+    g.line(-3, -9, 3, -7, -3, -5)
+    g.pop()
+  elseif w.slow then
+    -- runic greatsword: a broad blade etched with glowing blue runes
+    g.push(); g.translate(hx, hy); g.rotate(ang)
+    g.setColor(grip)
+    g.rectangle("fill", -8, -2, 10, 4)
+    g.setColor(gold)
+    g.rectangle("fill", 1, -8, 4, 16, 1, 1)
+    g.circle("fill", -9, 0, 3)
+    g.setColor(steel)
+    g.polygon("fill", 5, -5, len - 6, -4, len + 4, 0, len - 6, 4, 5, 5)
+    g.setColor(0.6, 0.62, 0.7)
+    g.line(6, 0, len - 2, 0)
+    g.setColor(0.4, 0.8, 1, 0.65 + 0.3 * math.sin(time * 4))
+    for k = 12, len - 10, 9 do
+      g.line(k, -2, k + 3, 2)
+      g.line(k + 3, -2, k + 5, 0)
+    end
+    g.pop()
   elseif w.twin then
-    blade(hx, hy, len, 2)
-    blade(hx - px * 6, hy - py * 6, len - 2, 2)
+    -- twin daggers with leaf-shaped blades
+    for k = 0, 1 do
+      local ox, oy = hx - px * 6 * k, hy - py * 6 * k
+      local l2 = len - 2 * k
+      g.setColor(steel)
+      g.polygon("fill", ox + px * 2, oy + py * 2, ox + ca * l2 * 0.6 + px * 3, oy + sa * l2 * 0.6 + py * 3, ox + ca * l2, oy + sa * l2,
+        ox + ca * l2 * 0.6 - px * 3, oy + sa * l2 * 0.6 - py * 3, ox - px * 2, oy - py * 2)
+      g.setColor(gold)
+      g.setLineWidth(2)
+      g.line(ox + px * 4, oy + py * 4, ox - px * 4, oy - py * 4)
+      g.setLineWidth(1)
+    end
+  elseif w.thrust then
+    -- elven rapier: a needle blade with a swept golden basket
+    g.setLineWidth(1.5)
+    g.setColor(steel)
+    g.line(hx, hy, tx, ty)
+    g.setLineWidth(1)
+    g.setColor(0.6, 1, 0.85, 0.6)
+    g.line(hx + ca * 6, hy + sa * 6, hx + ca * len * 0.5, hy + sa * len * 0.5)
+    g.setColor(gold)
+    g.setLineWidth(1.5)
+    g.arc("line", "open", hx, hy, 6, ang + 1.0, ang + 3.6)
+    g.arc("line", "open", hx + ca * 2, hy + sa * 2, 4, ang - 2.2, ang - 0.4)
+    g.setLineWidth(3)
+    g.setColor(grip)
+    g.line(hx - ca * 8, hy - sa * 8, hx, hy)
   else
-    blade(hx, hy, len, w.slow and 4 or (w.thrust and 1.5 or 2.5))
+    -- longsword: straight double-edged blade, gold crossguard and pommel
+    g.setColor(steel)
+    g.polygon("fill", hx + px * 2.2, hy + py * 2.2, tx - ca * 5 + px * 2, ty - sa * 5 + py * 2, tx, ty,
+      tx - ca * 5 - px * 2, ty - sa * 5 - py * 2, hx - px * 2.2, hy - py * 2.2)
+    g.setColor(0.6, 0.62, 0.7)
+    g.line(hx, hy, tx - ca * 5, ty - sa * 5)
+    g.setColor(gold)
+    g.setLineWidth(3)
+    g.line(hx + px * 6, hy + py * 6, hx - px * 6, hy - py * 6)
+    g.setColor(grip)
+    g.line(hx - ca * 7, hy - sa * 7, hx, hy)
+    g.setColor(gold)
+    g.circle("fill", hx - ca * 8, hy - sa * 8, 2.2)
   end
   g.setLineWidth(1)
 end
@@ -317,15 +511,18 @@ function Player:draw(game)
   local t = game.time
   local f = self.face
   if not self.alive then
+    -- a fading spirit, waiting to be revived at a shrine
     local bob = math.sin(t * 3 + self.id) * 4
-    g.setColor(0.95, 0.9, 0.75, 0.35)
+    g.setColor(0.8, 0.85, 1, 0.35)
     g.circle("line", cx, self:cy() + bob, 12)
-    g.ellipse("line", cx, self:cy() - 16 + bob, 9, 3)
+    g.circle("fill", cx - 4, self:cy() + bob - 2, 1.5)
+    g.circle("fill", cx + 4, self:cy() + bob - 2, 1.5)
+    g.arc("line", "open", cx, self:cy() + bob + 18, 8, math.pi * 1.2, math.pi * 1.8)
     return
   end
-  -- candle-warm glow
+  -- a warm halo of torchlight
   g.setBlendMode("add")
-  g.setColor(0.05, 0.035, 0.012, 1)
+  g.setColor(0.05, 0.035, 0.015, 1)
   g.circle("fill", cx, self:cy(), 44)
   g.setBlendMode("alpha")
 
@@ -335,48 +532,91 @@ function Player:draw(game)
   local flash = self.hurt > 0 and math.floor(self.hurt * 30) % 2 == 0
   local function col(r, gg, b) if flash then g.setColor(1, 1, 1, a) else g.setColor(r, gg, b, a) end end
 
-  -- cape
+  if self:isRolling() then
+    -- a tumbling bundle of cloak
+    self.rollSpin = (self.rollSpin or 0) + 0.35 * f
+    local cy = self.y + self.h - 11
+    col(c[1] * 0.55, c[2] * 0.55, c[3] * 0.55)
+    g.ellipse("fill", cx - f * 10, cy + 2, 12, 7)
+    col(c[1], c[2], c[3])
+    g.circle("fill", cx, cy, 11)
+    col(0.45, 0.3, 0.18)
+    g.setLineWidth(3)
+    g.line(cx + math.cos(self.rollSpin) * 10, cy + math.sin(self.rollSpin) * 10, cx - math.cos(self.rollSpin) * 10, cy - math.sin(self.rollSpin) * 10)
+    g.setLineWidth(1)
+    col(0.9, 0.75, 0.6)
+    g.circle("fill", cx + math.cos(self.rollSpin + 1.6) * 7, cy + math.sin(self.rollSpin + 1.6) * 7, 4)
+    return
+  end
+  -- flowing cloak behind
   local flutter = math.sin(t * 8 + self.id) * 3 - math.min(8, math.abs(self.vx) / 40)
-  col(c[1] * 0.55, c[2] * 0.55, c[3] * 0.55)
-  g.polygon("fill", cx - f * 3, y + 9, cx - f * 9, y + 9, cx - f * (14 - flutter), y + 25, cx - f * 4, y + 23)
-  -- legs (hose + boots)
+  col(c[1] * 0.62, c[2] * 0.62, c[3] * 0.62)
+  g.polygon("fill", cx - f * 1, y + 7, cx - f * 7, y + 8, cx - f * (13 - flutter), y + 27, cx - f * 3, y + 25)
+  -- legs: hose and tall boots
   local step = math.sin(self.walk * 1.6) * (self.onGround == false and 0 or 3)
-  col(0.2, 0.15, 0.12)
+  col(0.3, 0.26, 0.22)
   g.rectangle("fill", cx - 5 + step, y + 19, 4, 9)
   g.rectangle("fill", cx + 1 - step, y + 19, 4, 9)
-  -- doublet with gold belt
+  col(0.32, 0.2, 0.12)
+  g.rectangle("fill", cx - 6 + step, y + 23, 6, 5)
+  g.rectangle("fill", cx + 0 - step, y + 23, 6, 5)
+  -- leather jerkin with a belt and a gold buckle
+  col(0.5, 0.34, 0.2)
+  g.rectangle("fill", x + 4, y + 9, 12, 13, 3, 3)
+  col(0.4, 0.27, 0.16)
+  g.line(cx - 1, y + 10, cx - 1, y + 20)
+  col(0.22, 0.14, 0.08)
+  g.rectangle("fill", x + 4, y + 17, 12, 2)
+  col(D.brass[1], D.brass[2], D.brass[3])
+  g.rectangle("fill", cx + f * 1 - 1.5, y + 16.5, 3, 3)
+  -- cloak clasp and shoulders
   col(c[1], c[2], c[3])
-  g.rectangle("fill", x + 4, y + 9, 12, 11, 3, 3)
-  col(c[1] * 0.75, c[2] * 0.75, c[3] * 0.75)
-  g.rectangle("fill", x + 4, y + 9, 12, 3, 2, 2)
-  col(D.gold[1], D.gold[2], D.gold[3])
-  g.rectangle("fill", x + 4, y + 18, 12, 2)
-  -- ruff collar + head
-  col(0.96, 0.94, 0.88)
-  g.ellipse("fill", cx, y + 9, 6, 2)
-  col(SKIN[1], SKIN[2], SKIN[3])
+  g.ellipse("fill", cx, y + 9, 7, 3)
+  col(D.brass[1], D.brass[2], D.brass[3])
+  g.circle("fill", cx + f * 2, y + 9, 1.5)
+  -- head under a pointed hood
+  col(0.9, 0.75, 0.6)
   g.circle("fill", cx + f, y + 5, 5)
-  g.setColor(0.15, 0.1, 0.08, a)
-  g.rectangle("fill", cx + f * 3, y + 4, 2, 2)
-  -- beret with feather
-  col(0.16, 0.1, 0.08)
-  g.ellipse("fill", cx - f, y + 1, 8, 3)
-  col(math.min(1, c[1] + 0.25), math.min(1, c[2] + 0.25), math.min(1, c[3] + 0.25))
-  g.setLineWidth(2)
-  g.line(cx - f * 4, y, cx - f * 9, y - 5, cx - f * 14, y - 4)
-  g.setLineWidth(1)
+  g.setColor(0.1, 0.08, 0.06, a)
+  g.rectangle("fill", cx + f * 3, y + 4.5, 2, 2)
+  col(c[1] * 0.85, c[2] * 0.85, c[3] * 0.85)
+  g.arc("fill", "pie", cx + f * 0.5, y + 4.5, 6.5, math.pi, 2 * math.pi)
+  g.rectangle("fill", cx - f * 4 - 2, y + 4, 4, 5)
+  g.polygon("fill", cx - f * 5, y + 4, cx - f * 1, y - 1, cx - f * 9, y + 1 + math.sin(t * 6) * 1)
+  g.rectangle("fill", cx - f * 6 - 1.5, y + 3, 3, 7)
 
-  -- weapon / swing
+  -- weapon / attack
   local wid = self:weaponId()
   local wd = D.weapons[wid] or D.weapons.spada
   local hx, hy = self:handPos()
   if self.parryT > 0 then
     local pa = self.aim
     Player.drawWeapon(wid, hx, hy, -math.pi / 2 + f * 0.25, 0)
-    g.setColor(1, 0.9, 0.55, 0.9)
+    g.setColor(1, 0.85, 0.4, 0.9)
     g.setLineWidth(3)
     g.arc("line", "open", cx, self:cy(), 22, pa - 1.1, pa + 1.1)
     g.setLineWidth(1)
+  elseif wd.ranged then
+    -- bows and staves track the cursor; a shot snaps the string / flares the ember
+    local s = self.swing
+    local ang = self.aim
+    local pull = 0.25
+    if s and s.shot then
+      local k = U.clamp(s.t / s.dur, 0, 1)
+      ang = s.a
+      pull = k < 0.25 and 0 or (k - 0.25) / 0.75 * 0.6
+      if wid == "staff" and k < 0.5 then
+        g.setBlendMode("add")
+        g.setColor(0.4 * (1 - k * 2), 0.15 * (1 - k * 2), 0.02)
+        g.circle("fill", hx + math.cos(ang) * (wd.len + 7), hy + math.sin(ang) * (wd.len + 7), 22)
+        g.setBlendMode("alpha")
+      end
+    elseif self.swingTimer and self.swingTimer > 0 then
+      pull = 0.1
+    else
+      pull = 0.6
+    end
+    Player.drawWeapon(wid, hx, hy, ang, 0, pull)
   elseif self.swing then
     local s = self.swing
     local k = U.clamp(s.t / s.dur, 0, 1)
@@ -384,7 +624,7 @@ function Player:draw(game)
     local reach = wd.reach * (self.isLocal and self.stats.reach or 1)
     if wd.thrust then
       Player.drawWeapon(wid, hx, hy, s.a, math.sin(k * math.pi) * reach * 0.55)
-      g.setColor(1, 0.95, 0.8, (1 - k) * 0.6)
+      g.setColor(0.85, 1, 0.9, (1 - k) * 0.6)
       g.setLineWidth(2)
       g.line(hx, hy, hx + math.cos(s.a) * reach, hy + math.sin(s.a) * reach)
     else
@@ -393,7 +633,8 @@ function Player:draw(game)
       local a0, a1 = s.a - dir * arc / 2, s.a + dir * arc / 2
       local cur = U.lerp(a0, a1, e)
       local lo, hi = math.min(a0, cur), math.max(a0, cur)
-      g.setColor(1, 0.94, 0.78, 0.55 * (1 - k))
+      local trail = wd.slow and {0.45, 0.8, 1} or {1, 0.9, 0.6}
+      g.setColor(trail[1], trail[2], trail[3], 0.55 * (1 - k))
       g.setLineWidth(s.idx == wd.combo and 9 or 6)
       g.arc("line", "open", cx, self:cy(), reach * 0.8, lo, hi)
       g.setColor(1, 1, 1, 0.8 * (1 - k))
@@ -410,15 +651,27 @@ function Player:draw(game)
   end
 
   if self:hasShield() then
-    g.setColor(1, 0.85, 0.4, 0.18)
+    -- arcane ward: a ring of turning runes
+    g.setColor(0.6, 0.5, 1, 0.16)
     g.circle("fill", cx, self:cy(), 27)
-    g.setColor(1, 0.85, 0.4, 0.9)
+    g.setColor(0.75, 0.6, 1, 0.9)
     g.setLineWidth(2)
     g.circle("line", cx, self:cy(), 27)
     g.setLineWidth(1)
+    for k = 0, 5 do
+      local a0 = t * 2 + k * math.pi / 3
+      local rx, ry = cx + math.cos(a0) * 27, self:cy() + math.sin(a0) * 27
+      g.polygon("fill", rx, ry - 3.5, rx + 3.5, ry, rx, ry + 3.5, rx - 3.5, ry)
+    end
+  end
+  if self:hasBarrier() then
+    g.setColor(0.55, 0.9, 1, 0.8)
+    g.setLineWidth(1.5)
+    g.polygon("line", cx, self.y - 8, cx + 16, self.y + 6, cx + 12, self.y + 28, cx - 12, self.y + 28, cx - 16, self.y + 6)
+    g.setLineWidth(1)
   end
   if self.isLocal and self.overTime > 0 then
-    g.setColor(0.85, 0.15, 0.15, 0.6)
+    g.setColor(0.9, 0.2, 0.15, 0.6)
     g.circle("line", cx, self:cy(), 20 + math.sin(t * 20) * 2)
   end
   if self.isLocal and self.riposteT > 0 then
@@ -427,12 +680,12 @@ function Player:draw(game)
   end
   if game.multiplayer then
     g.setFont(Fonts.tiny)
-    g.setColor(0.1, 0.06, 0.03, 0.8)
+    g.setColor(0, 0, 0, 0.8)
     g.printf("P" .. self.id, cx - 29, self.y - 25, 60, "center")
     g.setColor(c)
     g.printf("P" .. self.id, cx - 30, self.y - 26, 60, "center")
     if not self.isLocal then
-      g.setColor(0.2, 0.12, 0.08, 0.7)
+      g.setColor(0.05, 0.05, 0.05, 0.7)
       g.rectangle("fill", cx - 15, self.y - 10, 30, 4)
       g.setColor(D.crimson)
       g.rectangle("fill", cx - 15, self.y - 10, 30 * U.clamp(self.hp / self.maxHp, 0, 1), 4)

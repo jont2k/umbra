@@ -1,4 +1,4 @@
--- UMBRA: a roguelike platformer. Run right, outpace the all-consuming darkness, slay the Devourer.
+-- UMBRA: a high-fantasy roguelike platformer. Run right, outpace the Gloom, quench the Hollow Sun.
 local Game = require "src.game"
 local Net = require "src.net"
 local D = require "src.data"
@@ -14,7 +14,7 @@ local titleTime = 0
 
 local SW, SH = 1280, 720
 
--- Saved progress: the furthest Canto reached unlocks it as a starting point.
+-- Saved progress: the furthest chapter reached unlocks it as a starting point.
 local Progress = {best = 1, wins = 0}
 local chosenStage = 1
 local function loadProgress()
@@ -149,13 +149,13 @@ function love.load()
     menu.web = true
   end
   love.graphics.setDefaultFilter("linear", "linear")
-  local serif, caps = "assets/fonts/EBGaramond.ttf", "assets/fonts/Cinzel.ttf"
-  Fonts.tiny = love.graphics.newFont(serif, 15)
-  Fonts.small = love.graphics.newFont(serif, 18)
-  Fonts.med = love.graphics.newFont(serif, 24)
-  Fonts.cinzel = love.graphics.newFont(caps, 20)
-  Fonts.big = love.graphics.newFont(caps, 40)
-  Fonts.title = love.graphics.newFont(caps, 118)
+  local body, caps, uncial = "assets/fonts/AlegreyaSans-Medium.ttf", "assets/fonts/AlegreyaSC-Medium.ttf", "assets/fonts/UncialAntiqua-Regular.ttf"
+  Fonts.tiny = love.graphics.newFont(body, 16)
+  Fonts.small = love.graphics.newFont(body, 19)
+  Fonts.med = love.graphics.newFont(caps, 25)
+  Fonts.cinzel = love.graphics.newFont(caps, 21)
+  Fonts.big = love.graphics.newFont(uncial, 42)
+  Fonts.title = love.graphics.newFont(uncial, 128)
   love.keyboard.setKeyRepeat(true)
   loadProgress()
 end
@@ -195,8 +195,12 @@ local function drawButton(text, x, y, w, h, hot)
   local g = love.graphics
   Game.panel(x, y - (hot and 3 or 0), w, h)
   g.setFont(Fonts.cinzel)
-  g.setColor(hot and D.crimson or D.ink)
-  g.printf(text, x, y + h / 2 - 13 - (hot and 3 or 0), w, "center")
+  g.setColor(hot and D.sodium or D.paper)
+  g.printf(text:upper(), x, y + h / 2 - 12 - (hot and 3 or 0), w, "center")
+  if hot then
+    g.setColor(D.sodium)
+    g.polygon("fill", x + 16, y + h / 2 - 3 - 6, x + 26, y + h / 2 - 3, x + 16, y + h / 2 - 3 + 6)
+  end
 end
 
 local function cantoRect(i)
@@ -209,28 +213,33 @@ local function menuButtonRect(i) return SW / 2 - 170, 330 + (i - 1) * 70, 340, 5
 
 local backdrop
 local function drawTitleBackdrop()
-  if not backdrop then backdrop = Game.new({seed = 1517, ids = {1}, localId = 1, isHost = true}) end
+  if not backdrop then
+    local Level = require "src.level"
+    local sd = 1517
+    while Level.variantFor(sd + 7919, 1).id ~= "citta" do sd = sd + 1 end
+    backdrop = Game.new({seed = sd, ids = {1}, localId = 1, isHost = true})
+  end
   backdrop.time = titleTime
   backdrop.cam.x = titleTime * 25 % 4000
   backdrop:drawBackground()
   local g = love.graphics
   local edge = 240 + math.sin(titleTime * 0.7) * 30
-  g.setColor(0, 0, 0)
+  g.setColor(0.03, 0.01, 0.05)
   g.rectangle("fill", 0, 0, edge, SH)
   for y = 0, SH, 24 do
     local o1 = math.sin(y * 0.031 + titleTime * 2.7) * 18
     local o2 = math.sin((y + 24) * 0.031 + titleTime * 2.7) * 18
     g.polygon("fill", edge - 1, y, edge + o1, y, edge + o2, y + 24, edge - 1, y + 24)
   end
-  g.setColor(0.95, 0.35, 0.1, 0.85)
-  g.ellipse("fill", 120, 300, 7, 3)
-  g.ellipse("fill", 142, 300, 7, 3)
+  g.setColor(0.8, 0.5, 1, 0.9)
+  g.ellipse("fill", 120, 300, 4, 2.5)
+  g.ellipse("fill", 138, 300, 4, 2.5)
 end
 
 local function shadowText(text, y, font, col)
   local g = love.graphics
   g.setFont(font)
-  g.setColor(0.08, 0.04, 0.02, 0.8)
+  g.setColor(0, 0, 0, 0.85)
   g.printf(text, 3, y + 3, SW, "center")
   g.setColor(col)
   g.printf(text, 0, y, SW, "center")
@@ -241,8 +250,8 @@ function love.draw()
   if state == "play" and game then game:draw(); return end
 
   drawTitleBackdrop()
-  shadowText("UMBRA", 90, Fonts.title, {1, 0.84, 0.45})
-  shadowText("Fuge tenebras  ·  outrun the all-consuming dark", 232, Fonts.med, {1, 0.95, 0.85})
+  shadowText("UMBRA", 86, Fonts.title, D.sodium)
+  shadowText("THE GLOOM RISES  ·  OUTRUN IT", 232, Fonts.med, D.paper)
 
   local mx, my = love.mouse.getPosition()
   if state == "menu" then
@@ -252,14 +261,14 @@ function love.draw()
       drawButton(item, x, y, w, h, hot)
     end
     if menu.web then
-      shadowText("Browser version: singleplayer only. Download the desktop build for online co-op.", 420, Fonts.small, {1, 0.95, 0.85})
+      shadowText("Browser version: singleplayer only. Download the desktop build for online co-op.", 420, Fonts.small, D.paper)
     end
     if menu.msg then
       shadowText(menu.msg, 630, Fonts.small, {1, 0.6, 0.5})
     end
-    shadowText("WASD move · jump · drop     LMB strike     RMB / F parry     Shift / E skill", 676, Fonts.small, {1, 0.95, 0.85})
+    shadowText("WASD move · jump · drop    LMB strike / shoot    RMB / F parry    Shift roll    E spell    Q trade    F3 hitboxes", 676, Fonts.small, D.paper)
   elseif state == "canto" then
-    shadowText("Choose where to begin", 292, Fonts.cinzel, {1, 0.95, 0.85})
+    shadowText("CHOOSE WHERE YOUR TALE BEGINS", 292, Fonts.cinzel, D.paper)
     for i, st in ipairs(D.stages) do
       local x, y, w, h = cantoRect(i)
       local open = i <= Progress.best
@@ -267,38 +276,40 @@ function love.draw()
       Game.panel(x, y - (hot and 4 or 0), w, h, open and 1 or 0.5)
       y = y - (hot and 4 or 0)
       g.setFont(Fonts.cinzel)
-      g.setColor(open and (hot and D.crimson or D.ink) or {0.45, 0.4, 0.35})
-      g.printf(st.name, x, y + 18, w, "center")
+      g.setColor(open and (hot and D.sodium or D.paper) or {0.45, 0.45, 0.45})
+      g.printf(st.name:upper(), x, y + 18, w, "center")
       g.setFont(Fonts.small)
-      g.printf(open and st.title or "Locked", x, y + 50, w, "center")
+      local vt = {}
+      for _, v in ipairs(st.variants) do vt[#vt + 1] = v.title end
+      g.printf(open and table.concat(vt, " or ") or "Locked", x + 4, y + 50, w - 8, "center")
       g.setFont(Fonts.tiny)
-      g.setColor(0.45, 0.35, 0.22, open and 1 or 0.6)
-      g.printf(open and st.sub or "Reach it to unlock", x + 8, y + 82, w - 16, "center")
-      if open and i > 1 then g.printf("Begin with a random blade + " .. (i - 1) .. " virtue" .. (i > 2 and "s" or ""), x + 8, y + 122, w - 16, "center") end
+      g.setColor(0.7, 0.68, 0.62, open and 1 or 0.6)
+      g.printf(open and ("Target: " .. D.bossNames[st.boss]) or "Reach it to unlock", x + 8, y + 98, w - 16, "center")
+      if open and i > 1 then g.printf("Begin with a random weapon + " .. (i - 1) .. " relic" .. (i > 2 and "s" or ""), x + 8, y + 122, w - 16, "center") end
     end
-    shadowText("Click or Enter to begin  ·  A / D to choose  ·  Esc back" .. (Progress.wins > 0 and ("     ·  Il Divoratore slain " .. Progress.wins .. "x") or ""), 560, Fonts.small, {1, 0.95, 0.85})
+    shadowText("Click or Enter to begin  ·  A / D to choose  ·  Esc back" .. (Progress.wins > 0 and ("     ·  Hollow Sun quenched " .. Progress.wins .. "x") or ""), 560, Fonts.small, D.paper)
   elseif state == "joinInput" then
     Game.panel(SW / 2 - 260, 310, 520, 170)
     g.setFont(Fonts.cinzel)
-    g.setColor(D.ink)
-    g.printf("Host IP address", 0, 330, SW, "center")
-    g.setColor(0.85, 0.77, 0.6)
-    g.rectangle("fill", SW / 2 - 200, 370, 400, 46, 6, 6)
+    g.setColor(D.paper)
+    g.printf("HOST IP ADDRESS", 0, 330, SW, "center")
+    g.setColor(0.06, 0.06, 0.07)
+    g.rectangle("fill", SW / 2 - 200, 370, 400, 46, 3, 3)
     g.setFont(Fonts.med)
-    g.setColor(D.ink)
+    g.setColor(D.sodium)
     local caret = math.floor(titleTime * 2) % 2 == 0 and "_" or ""
     g.printf(menu.ip .. caret, SW / 2 - 200, 378, 400, "center")
     g.setFont(Fonts.small)
-    g.setColor(0.45, 0.35, 0.22)
+    g.setColor(0.7, 0.68, 0.62)
     g.printf("Enter to connect  ·  Esc to go back", 0, 432, SW, "center")
   elseif state == "lobby" and lobby then
     Game.panel(SW / 2 - 330, 290, 660, 300)
     g.setFont(Fonts.cinzel)
-    g.setColor(D.ink)
+    g.setColor(D.paper)
     if lobby.isHost then
-      g.printf("Hosting a co-op lobby", 0, 308, SW, "center")
+      g.printf("GATHERING A FELLOWSHIP", 0, 308, SW, "center")
       g.setFont(Fonts.small)
-      g.setColor(0.45, 0.35, 0.22)
+      g.setColor(0.7, 0.68, 0.62)
       g.printf("Friends join with your IP: " .. (lobby.ip or "?") .. "   (UDP port " .. Net.PORT .. ")", 0, 340, SW, "center")
     else
       g.printf(lobby.status or "", 0, 308, SW, "center")
@@ -308,14 +319,14 @@ function love.draw()
       g.setColor(c)
       g.rectangle("fill", SW / 2 - 90, 380 + (i - 1) * 40, 24, 28, 5, 5)
       g.setFont(Fonts.med)
-      g.setColor(D.ink)
+      g.setColor(D.paper)
       g.print("Player " .. id .. ((id == (lobby.myId or 1) and " (you)") or ""), SW / 2 - 55, 378 + (i - 1) * 40)
     end
     g.setFont(Fonts.small)
-    g.setColor(0.45, 0.35, 0.22)
+    g.setColor(0.7, 0.68, 0.62)
     if lobby.isHost then
       local st = D.stages[chosenStage]
-      g.printf("Begin at " .. st.name .. " · " .. st.title .. "   (A / D to change)", 0, 525, SW, "center")
+      g.printf("Begin at " .. st.name .. "   (A / D to change)", 0, 525, SW, "center")
       g.printf("Enter to start (" .. #lobby.players .. "/4)  ·  Esc to cancel", 0, 552, SW, "center")
     else
       g.printf("Esc to leave", 0, 550, SW, "center")
@@ -324,26 +335,26 @@ function love.draw()
     Game.panel(SW / 2 - 380, 300, 760, 260)
     local win = game.result == "win"
     g.setFont(Fonts.big)
-    g.setColor(win and {0.6, 0.42, 0.1} or D.crimson)
-    g.printf(win and "Lux in tenebris" or "Consumed by the dark", 0, 322, SW, "center")
+    g.setColor(win and D.sodium or D.signal)
+    g.printf(win and "THE DAWN RETURNS" or "LOST TO THE GLOOM", 0, 322, SW, "center")
     g.setFont(Fonts.small)
-    g.setColor(0.45, 0.35, 0.22)
-    g.printf(win and "The Devourer is slain. You escaped the dark." or "The darkness takes all who linger.", 0, 372, SW, "center")
+    g.setColor(0.7, 0.68, 0.62)
+    g.printf(win and "The Hollow Sun is quenched. The realm wakes to morning." or "The Gloom swallows all who stop moving.", 0, 372, SW, "center")
     g.setFont(Fonts.med)
-    g.setColor(D.ink)
+    g.setColor(D.paper)
     local L = game.level
     local pct = math.floor(math.min(1, game.me.x / L.endX) * 100)
     local t = game.endTime or game.time
-    g.printf(string.format("Reached %s    ·    Time %d:%02d    ·    Foes slain %d    ·    Canto %d%%", D.stages[game.stage].name, math.floor(t / 60), math.floor(t % 60), game.kills, pct), 0, 410, SW, "center")
-    if #game.me.perks > 0 then
+    g.printf(string.format("Reached %s    ·    Time %d:%02d    ·    Foes downed %d    ·    Chapter %d%%", D.stages[game.stage].name, math.floor(t / 60), math.floor(t % 60), game.kills, pct), 0, 410, SW, "center")
+    if #game.me.relicList > 0 then
       local names = {}
-      for _, id in ipairs(game.me.perks) do for _, pk in ipairs(D.perks) do if pk.id == id then names[#names + 1] = pk.name end end end
+      for _, id in ipairs(game.me.relicList) do names[#names + 1] = D.relicById[id].name end
       g.setFont(Fonts.small)
-      g.setColor(0.6, 0.42, 0.1)
-      g.printf("Virtues: " .. table.concat(names, ", "), 0, 450, SW, "center")
+      g.setColor(D.teal)
+      g.printf("Relics: " .. table.concat(names, ", "), 60, 450, SW - 120, "center")
     end
     g.setFont(Fonts.small)
-    g.setColor(0.45, 0.35, 0.22)
+    g.setColor(0.7, 0.68, 0.62)
     local canRestart = not lobby or lobby.isHost
     g.printf(canRestart and "Enter · new run (new level)     Esc · title" or "Waiting for the host to start a new run...     Esc · leave", 0, 510, SW, "center")
   end
@@ -370,7 +381,7 @@ function love.keypressed(key)
     elseif lobby.isHost and (key == "a" or key == "left") then chosenStage = math.max(1, chosenStage - 1)
     elseif lobby.isHost and (key == "d" or key == "right") then chosenStage = math.min(Progress.best, chosenStage + 1) end
   elseif state == "play" then
-    if key == "escape" and not game.perkChoice then game.menuOpen = not game.menuOpen
+    if key == "escape" and not game.perkChoice and not game.shop then game.menuOpen = not game.menuOpen
     elseif game.menuOpen and key == "q" then leaveToMenu()
     elseif not game.menuOpen then game:keypressed(key) end
   elseif state == "over" then

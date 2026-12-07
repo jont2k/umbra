@@ -1,5 +1,5 @@
 -- Procedural level generation. Same seed + stage => identical level on every machine.
--- Tiles: 0 empty, 1 solid, 2 one-way platform, 3 spikes (solid, hurts), 4 column/post (solid, drawn differently)
+-- Tiles: 0 empty, 1 solid, 2 one-way platform, 3 spikes (solid, hurts), 4 column/post, 5 ship timber (all solid but 2)
 local U = require "src.util"
 local D = require "src.data"
 
@@ -13,7 +13,8 @@ function Level:get(tx, ty)
   if tx < 1 or tx > self.W then return 1 end
   return self.tiles[tx][ty] or 0
 end
-local SOLID = {[1] = true, [3] = true, [4] = true}
+local SOLID = {[1] = true, [3] = true, [4] = true, [5] = true}
+Level.SOLID = SOLID
 function Level:isSolid(tx, ty) return SOLID[self:get(tx, ty)] == true end
 function Level:solidAtPixel(px, py) return self:isSolid(floor(px / T) + 1, floor(py / T) + 1) end
 function Level:anyAtPixel(px, py) return self:get(floor(px / T) + 1, floor(py / T) + 1) ~= 0 end
@@ -81,12 +82,32 @@ local function weightedPick(rng, weights)
   return keys[#keys]
 end
 
+-- Opens the doorway in the arena's right wall once its boss falls.
+function Level:openExit()
+  if not self.exitDoorCol then return end
+  for c = self.exitDoorCol, self.exitDoorCol + 1 do
+    for ty = self.arenaFloor - 4, self.arenaFloor - 1 do self.tiles[c][ty] = 0 end
+  end
+  self.exitOpen = true
+end
+
+-- The chapter's own settings merged with the variant it rolled.
+function Level.variantFor(seed, stage)
+  local canto = D.stages[stage]
+  local vr = love.math.newRandomGenerator(seed + 31)
+  local v = canto.variants[vr:random(1, #canto.variants)]
+  local st = {}
+  for k, val in pairs(canto) do if k ~= "variants" then st[k] = val end end
+  for k, val in pairs(v) do st[k] = val end
+  return st
+end
+
 function Level.generate(seed, stage)
   stage = stage or 1
-  local st = D.stages[stage]
+  local st = Level.variantFor(seed, stage)
   local rng = love.math.newRandomGenerator(seed)
   local L = setmetatable({tiles = {}, H = 22, TILE = T, spawns = {}, pickups = {}, pickupById = {}, shrines = {},
-                          decor = {}, movers = {}, torches = {}, stage = stage, biome = st.id, st = st, clock = 0}, Level)
+                          decor = {}, movers = {}, torches = {}, shops = {}, ships = {}, sandbags = {}, stage = stage, biome = st.id, st = st, clock = 0}, Level)
   local H = L.H
   local function col(x) local c = L.tiles[x]; if not c then c = {}; L.tiles[x] = c end; return c end
   local function set(x, y, v) col(x)[y] = v end
@@ -102,12 +123,40 @@ function Level.generate(seed, stage)
     L.pickupById[pid] = pk
   end
   local function foe() return weightedPick(rng, st.foes) end
-  local function addSpawn(kind, tx, row)
+  local progress = 0
+  local function rawSpawn(kind, tx, row)
     local elite = rng:random() < st.elite
-    L.spawns[#L.spawns + 1] = {kind = kind or foe(), x = cx(tx), y = (row - 1) * T, done = false, elite = elite}
+    local d = D.enemies[kind]
+    if d.flyer then
+      -- rise into the air, but never into a ceiling; a gunship that won't fit becomes a drone
+      local want, r = kind == "gunship" and 6 or 4, row
+      for _ = 1, want do
+        local c = L.tiles[tx]
+        if c and SOLID[c[r - 1]] then break end
+        r = r - 1
+      end
+      if kind == "gunship" and row - r < 5 then kind = "shade" end
+      row = r
+    end
+    L.spawns[#L.spawns + 1] = {kind = kind, x = cx(tx), y = (row - 1) * T, done = false, elite = elite}
+  end
+  -- an encounter: one foe, and in later chapters often a second one alongside it
+  local function addSpawn(kind, tx, row)
+    kind = kind or foe()
+    rawSpawn(kind, tx, row)
+    if rng:random() < (st.pack or 0) + progress * 0.15 then
+      local k2 = foe()
+      if D.enemies[k2].fixed and D.enemies[kind].fixed then k2 = "crawler" end
+      rawSpawn(k2, tx + (rng:random() < 0.5 and -2 or 2), row)
+    end
+  end
+  local function gold(tx, row)
+    addPickup("gold", math.floor((6 + rng:random(0, 8)) * (1 + 0.25 * (stage - 1))), tx, row)
   end
   local function maybeLoot(x1, x2, row, chance)
-    if x2 < x1 or rng:random() >= (chance or 0.2) then return end
+    if x2 < x1 then return end
+    if rng:random() < 0.22 * (st.gold or 1) then gold(rng:random(x1, x2), row) end
+    if rng:random() >= (chance or 0.17) then return end
     local tx = rng:random(x1, x2)
     if rng:random() < 0.6 then addPickup("weapon", D.weaponPool[rng:random(1, #D.weaponPool)], tx, row)
     else addPickup("skill", D.skillPool[rng:random(1, #D.skillPool)], tx, row) end
@@ -152,7 +201,9 @@ function Level.generate(seed, stage)
       c = c + pl + rng:random(1, 2)
       ph = U.clamp(ph + rng:random(-1, 1), gh - 4, gh - 1)
     end
-    if st.foes.shade and rng:random() < 0.4 then addSpawn("shade", x1 + floor(pitW / 2), gh - 5) end
+    if st.foes.shade and rng:random() < 0.4 then
+      rawSpawn((st.foes.gunship and rng:random() < 0.3) and "gunship" or "shade", x1 + floor(pitW / 2), gh - 1)
+    end
     x = x1 + pitW
     for _ = 1, rng:random(4, 7) do ground(x, gh); x = x + 1 end
   end
@@ -171,7 +222,11 @@ function Level.generate(seed, stage)
     local lh, lx, lw = gh - rng:random(4, 5), x1 + rng:random(4, 6), rng:random(4, 6)
     for i = 0, lw - 1 do set(lx + i, lh, 1); set(lx + i, lh + 1, 1) end
     set(lx - 3, gh - 2, 2); set(lx - 2, gh - 2, 2)
-    if rng:random() < ec then addSpawn(rng:random() < 0.6 and "spitter" or nil, lx + floor(lw / 2), lh) end
+    if rng:random() < ec then
+      local k = rng:random() < 0.6 and "spitter" or nil
+      if st.foes.turret and rng:random() < 0.35 then k = "turret" end
+      addSpawn(k, lx + floor(lw / 2), lh)
+    end
     if rng:random() < ec * 0.5 then addSpawn(nil, lx + lw + 1, gh) end
     maybeLoot(lx, lx + lw - 1, lh, 0.3)
   end
@@ -262,7 +317,9 @@ function Level.generate(seed, stage)
     local x2 = x
     for _ = 1, len do ground(x, gh); x = x + 1 end
     if rng:random() < ec then addSpawn(nil, x2 + len - 2, gh) end
-    if st.foes.shade and rng:random() < 0.35 then addSpawn("shade", x1 + floor(pitW / 2), gh - 5) end
+    if st.foes.shade and rng:random() < 0.35 then
+      rawSpawn((st.foes.gunship and rng:random() < 0.3) and "gunship" or "shade", x1 + floor(pitW / 2), gh - 1)
+    end
   end
   -- Lagoon: hop across striped mooring posts
   function S.pali()
@@ -310,6 +367,71 @@ function Level.generate(seed, stage)
     if rng:random() < ec then addSpawn(nil, x2 + 2, gh) end
   end
 
+  -- Ruins / basilica: an arcade you can walk under or run along the top of
+  function S.arches()
+    local bays = rng:random(3, 4)
+    local x1 = x
+    gh = U.clamp(gh, 15, 19)
+    local deck = gh - 3 -- low enough that you can always climb back out of a collapsed bay
+    for _ = 1, 2 do ground(x, gh); x = x + 1 end
+    for b = 1, bays do
+      for _ = 1, 2 do
+        ground(x, gh)
+        for y = deck, gh - 1 do set(x, y, 4) end
+        x = x + 1
+      end
+      for _ = 1, 3 do
+        ground(x, gh)
+        if not (b == 2 and rng:random() < 0.6) then set(x, deck, 1) end -- some spans have collapsed
+        x = x + 1
+      end
+    end
+    for _ = 1, 2 do ground(x, gh); for y = deck, gh - 1 do set(x, y, 4) end; x = x + 1 end
+    for _ = 1, 3 do ground(x, gh); x = x + 1 end
+    if rng:random() < ec then addSpawn("spitter", x1 + 7, deck) end
+    if rng:random() < ec then addSpawn(nil, x1 + 5, gh) end
+    maybeLoot(x1 + 4, x1 + 9, deck, 0.3)
+    if rng:random() < 0.5 then gold(x1 + 4, gh) end
+  end
+  -- Harbour: a moored ship; board up the gangplank, cross the deck, climb the rigging
+  function S.ship()
+    local x1 = x
+    for _ = 1, 3 do ground(x, gh); x = x + 1 end
+    x = x + 1 -- water between quay and hull
+    local hullW = rng:random(10, 13)
+    local deck = gh - 2
+    local hx = x
+    for i = 0, hullW - 1 do
+      local top = deck
+      if i == 0 or i == hullW - 1 then top = deck - 1 end -- raised bow and stern
+      for y = top, H do set(x, y, 5) end
+      x = x + 1
+    end
+    set(hx - 1, deck + 1, 2)
+    set(hx + 3, deck - 3, 2); set(hx + 4, deck - 3, 2); set(hx + 5, deck - 3, 2) -- crow's nest
+    L.ships[#L.ships + 1] = {x1 = (hx - 1) * T, x2 = (hx - 1 + hullW) * T, deck = (deck - 1) * T, mast = (hx + 3.5) * T}
+    x = x + 2
+    for _ = 1, rng:random(4, 6) do ground(x, gh); x = x + 1 end
+    if rng:random() < ec then addSpawn(nil, hx + hullW - 3, deck) end
+    if rng:random() < ec * 0.6 then addSpawn("bomber", hx + 4, deck - 3) end
+    gold(hx + 4, deck - 3)
+    maybeLoot(hx + 2, hx + hullW - 3, deck)
+  end
+
+  -- Bunker: a sandbag wall with an emplaced gun (or mortar) behind it, and a catwalk over the top
+  function S.bunker()
+    local len, x1 = rng:random(14, 18), x
+    for _ = 1, len do ground(x, gh); x = x + 1 end
+    local wx = x1 + rng:random(4, 6)
+    set(wx, gh - 1, 1); set(wx + 1, gh - 1, 1)
+    for c = wx - 2, wx + 4 do set(c, gh - 4, 2) end
+    L.sandbags[#L.sandbags + 1] = {x = (wx - 1) * T, y = (gh - 2) * T, w = 2 * T}
+    local gun = (st.foes.mortar and rng:random() < 0.4) and "mortar" or (st.foes.turret and "turret" or nil)
+    if gun then rawSpawn(gun, wx + 4, gh) else addSpawn(nil, wx + 4, gh) end
+    if rng:random() < ec then addSpawn(nil, x1 + len - 2, gh) end
+    maybeLoot(x1 + 1, wx - 1, gh, 0.25)
+  end
+
   -- Starting area
   for _ = 1, 22 do ground(x, gh); x = x + 1 end
   L.spawnX, L.spawnY = 5 * T, (gh - 1) * T
@@ -319,50 +441,63 @@ function Level.generate(seed, stage)
   local midShrine = floor(length * 0.5)
   local shrineDone = false
   while x < length do
-    local progress = x / length
-    ec = 0.5 + diff * 0.2 + progress * 0.25
+    progress = x / length
+    ec = 0.5 + diff * 0.4 + progress * 0.2
     if not shrineDone and x >= midShrine then
       local x1 = x
-      for _ = 1, 12 do ground(x, gh); x = x + 1 end
-      L.shrines[#L.shrines + 1] = {id = #L.shrines + 1, x = cx(x1 + 6), y = (gh - 1) * T}
+      for _ = 1, 14 do ground(x, gh); x = x + 1 end
+      L.shrines[#L.shrines + 1] = {id = #L.shrines + 1, x = cx(x1 + 4), y = (gh - 1) * T}
+      L.shops[#L.shops + 1] = {id = #L.shops + 1, x = cx(x1 + 10), y = (gh - 1) * T}
       shrineDone = true
     else
       S[weightedPick(rng, st.segs)]()
     end
   end
 
-  -- Approach + altar
+  -- Approach: a shrine and the merchant before the boss
   local approachStart = x
-  for _ = 1, 8 do ground(x, gh); x = x + 1 end
+  for _ = 1, 14 do ground(x, gh); x = x + 1 end
   L.shrines[#L.shrines + 1] = {id = #L.shrines + 1, x = cx(approachStart + 3), y = (gh - 1) * T}
+  L.shops[#L.shops + 1] = {id = #L.shops + 1, x = cx(approachStart + 9), y = (gh - 1) * T}
 
+  -- Boss arena (gate behind you closes when the fight starts)
+  local arenaFloor, AW = 19, 40
+  L.arenaFloor = arenaFloor
+  L.gateCol = x
+  ground(x, arenaFloor); x = x + 1
+  local arenaStart = x
+  local pools = {}
+  if st.boss == "leviatano" then pools = {{7, 10}, {18, 21}, {29, 32}} end
+  for i = 1, AW do
+    local water = false
+    for _, pl in ipairs(pools) do if i >= pl[1] and i <= pl[2] then water = true end end
+    if not water then ground(x, arenaFloor) end
+    x = x + 1
+  end
+  L.pools = {}
+  for _, pl in ipairs(pools) do
+    L.pools[#L.pools + 1] = {x1 = (arenaStart - 1 + pl[1] - 1) * T, x2 = (arenaStart - 1 + pl[2]) * T}
+  end
+  L.exitDoorCol = x
+  for _ = 1, 2 do for y = 1, H do set(x, y, 1) end; x = x + 1 end
+  local function plat(c1, c2, row) for c = c1, c2 do set(c, row, 2) end end
+  plat(arenaStart + 5, arenaStart + 10, 15)
+  plat(arenaStart + 29, arenaStart + 34, 15)
+  plat(arenaStart + 17, arenaStart + 22, 12)
+  L.arenaX = (arenaStart - 1) * T
+  L.arenaEndX = (arenaStart - 1 + AW) * T
+  L.arenaY = (arenaFloor - 1) * T
+  L.bossX = L.arenaX + AW * T / 2
+  L.bossY = 6 * T
+  L.endX = L.arenaX
   if st.final then
-    -- Boss arena
-    local arenaFloor, AW = 19, 40
-    L.arenaFloor = arenaFloor
-    L.gateCol = x
-    ground(x, arenaFloor); x = x + 1
-    local arenaStart = x
-    for _ = 1, AW do ground(x, arenaFloor); x = x + 1 end
-    for _ = 1, 2 do for y = 1, H do set(x, y, 1) end; x = x + 1 end
-    local function plat(c1, c2, row) for c = c1, c2 do set(c, row, 2) end end
-    plat(arenaStart + 5, arenaStart + 10, 15)
-    plat(arenaStart + 29, arenaStart + 34, 15)
-    plat(arenaStart + 17, arenaStart + 22, 12)
-    L.arenaX = (arenaStart - 1) * T
-    L.arenaEndX = (arenaStart - 1 + AW) * T
-    L.arenaY = (arenaFloor - 1) * T
-    L.bossX = L.arenaX + AW * T / 2
-    L.bossY = 6 * T
-    L.endX, L.mapEnd = L.arenaX, L.arenaEndX
+    L.mapEnd = L.arenaEndX
   else
-    -- The Porta: walk through it to reach the next Canto
-    local x1 = x
-    for _ = 1, 10 do ground(x, gh); x = x + 1 end
-    L.exitX = cx(x1 + 6)
-    L.exitY = (gh - 1) * T
-    for _ = 1, 30 do ground(x, gh); x = x + 1 end
-    L.endX, L.mapEnd = L.exitX, L.exitX
+    -- beyond the portcullis: the waystone to the next chapter
+    for _ = 1, 30 do ground(x, arenaFloor); x = x + 1 end
+    L.exitX = L.arenaEndX + 64 + 10 * T
+    L.exitY = (arenaFloor - 1) * T
+    L.mapEnd = L.exitX
   end
   L.gateClosed = false
 
@@ -382,29 +517,39 @@ function Level.generate(seed, stage)
     end
     for c = 8, L.W - 4, 11 do L.torches[#L.torches + 1] = {x = cx(c), y = 7 * T + (c % 3) * 20} end
   end
-  if st.id == "palazzo" then
-    for c = 10, L.W - 4, 14 do L.torches[#L.torches + 1] = {x = cx(c), y = 5 * T} end
-  end
-
-  -- Background skyline (outdoor Cantos)
+  -- Background skyline (outdoor chapters)
   if not st.interior then
-    local kinds = st.id == "cantiere" and {"roof", "tower", "crane", "dome", "cypress", "campanile"}
-               or st.id == "laguna" and {"palazzo", "palazzo", "campanile", "dome", "roof"}
-               or {"roof", "roof", "tower", "dome", "cypress", "cypress", "campanile"}
+    local kinds = st.id == "cantiere" and {"forgestack", "forgestack", "statue", "hall", "crucible", "dwarfgate", "lavafall"}
+               or st.id == "laguna" and {"deadtree", "deadtree", "stilthut", "willow", "stilthut", "witchtower"}
+               or st.id == "rovine" and {"ruinarch", "ruinarch", "elftree", "spire", "ruinarch", "brokentower"}
+               or st.id == "monastero" and {"peak", "peak", "watchtower", "pine", "pine", "lodge"}
+               or st.id == "porto" and {"galleon", "galleon", "lighthouse", "tavern", "cliff", "watchtower"}
+               or {"keep", "keep", "cottage", "cottage", "windmill", "oak", "wizardtower"}
+    local sizes = {
+      keep = {60, 120, 180, 320}, cottage = {60, 110, 60, 110}, windmill = {40, 60, 120, 180},
+      oak = {80, 140, 90, 170}, wizardtower = {30, 46, 200, 320},
+      ruinarch = {80, 160, 110, 240}, elftree = {90, 160, 220, 380}, spire = {30, 50, 220, 380}, brokentower = {40, 70, 120, 240},
+      forgestack = {40, 70, 180, 320}, statue = {70, 110, 200, 330}, hall = {120, 200, 110, 190},
+      crucible = {60, 100, 80, 140}, dwarfgate = {110, 170, 150, 240}, lavafall = {30, 60, 200, 340},
+      peak = {220, 420, 220, 400}, watchtower = {40, 60, 160, 260}, pine = {28, 48, 70, 150}, lodge = {70, 130, 50, 90},
+      deadtree = {50, 100, 120, 230}, stilthut = {60, 100, 90, 140}, willow = {90, 150, 100, 170}, witchtower = {40, 60, 170, 260},
+      galleon = {220, 340, 160, 240}, lighthouse = {30, 46, 200, 300}, tavern = {90, 150, 70, 120}, cliff = {140, 260, 120, 220},
+    }
     local bx, far = -100, L.W * T * 0.5 + 1500
     while bx < far do
       local p = rng:random() < 0.5 and 0.15 or 0.4
       local kind = kinds[rng:random(1, #kinds)]
-      local w, h = rng:random(40, 100), rng:random(70, p < 0.3 and 260 or 200)
-      if kind == "dome" then w, h = rng:random(90, 150), rng:random(140, 230)
-      elseif kind == "cypress" then w, h = rng:random(14, 22), rng:random(60, 130)
-      elseif kind == "campanile" or kind == "tower" then w, h = rng:random(24, 40), rng:random(170, 300)
-      elseif kind == "crane" then w, h = rng:random(80, 120), rng:random(220, 320)
-      elseif kind == "palazzo" then w, h = rng:random(90, 160), rng:random(110, 190) end
-      L.decor[#L.decor + 1] = {x = bx, w = w, h = h, p = p, kind = kind, lit = rng:random() < 0.4}
+      local sz = sizes[kind]
+      local w, h = rng:random(sz[1], sz[2]), rng:random(sz[3], sz[4])
+      if p < 0.3 then h = math.floor(h * 1.1) end
+      L.decor[#L.decor + 1] = {x = bx, w = w, h = h, p = p, kind = kind, lit = rng:random() < 0.5, seed = rng:random(1, 999)}
       bx = bx + rng:random(30, 110)
     end
     table.sort(L.decor, function(a, b) return a.p < b.p end)
+  end
+  -- interiors: sodium lamps every so often
+  if st.id == "palazzo" or st.id == "basilica" then
+    for c = 10, L.W - 4, 14 do L.torches[#L.torches + 1] = {x = cx(c), y = 5 * T} end
   end
   return L
 end
