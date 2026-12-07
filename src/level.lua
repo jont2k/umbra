@@ -321,21 +321,51 @@ function Level.generate(seed, stage)
       rawSpawn((st.foes.gunship and rng:random() < 0.3) and "gunship" or "shade", x1 + floor(pitW / 2), gh - 1)
     end
   end
-  -- Lagoon: hop across striped mooring posts
+  -- Marsh / grotto: hop across wooden stilts over the water. Never a 1-tile perch: every post is at
+  -- least 2 wide and gaps are at most 2 tiles. Three layouts:
+  --   "wide"   - broad posts (2-3 wide) at slightly varying heights
+  --   "planks" - 2-wide posts joined here and there by a plank bridge you can run straight across
+  --   "stairs" - 3-wide posts that step up and back down again
   function S.pali()
     local x1 = x
-    local posts = rng:random(3, 4)
+    local variant = ({"wide", "planks", "stairs"})[rng:random(1, 3)]
+    local function post(px, w, top)
+      top = U.clamp(top, 12, 19)
+      for i = 0, w - 1 do for y = top, H do set(px + i, y, 4) end end
+      return top
+    end
     x = x + 2
-    for _ = 1, posts do
-      local top = U.clamp(gh - rng:random(0, 1), 12, 19)
-      for y = top, H do set(x, y, 4) end
-      x = x + 3
+    if variant == "wide" then
+      for _ = 1, rng:random(3, 4) do
+        local w = rng:random(2, 3)
+        post(x, w, gh - rng:random(0, 1))
+        x = x + w + 2
+      end
+    elseif variant == "planks" then
+      local n = rng:random(3, 4)
+      local prevTop
+      for i = 1, n do
+        local top = post(x, 2, gh - rng:random(0, 1))
+        if prevTop and rng:random() < 0.6 then
+          -- a plank across the gap, at the higher of the two tops
+          local py = math.min(top, prevTop)
+          for c = x - 2, x - 1 do set(c, py, 2) end
+        end
+        prevTop = top
+        x = x + 4
+      end
+    else
+      local tops = {0, 1, 2, 1}
+      for i = 1, #tops do
+        post(x, 3, gh - tops[i])
+        x = x + 5
+      end
     end
     local len = rng:random(5, 8)
     local x2 = x
     for _ = 1, len do ground(x, gh); x = x + 1 end
     if rng:random() < ec then addSpawn(nil, x2 + 2, gh) end
-    if rng:random() < 0.3 then addPickup("heal", "heal", x1 + 5, gh - 1) end
+    if rng:random() < 0.3 then addPickup("heal", "heal", x2 + 1, gh - 1) end
   end
   -- Palace: marble columns to vault over, with foes between them
   function S.colonnade()

@@ -1059,17 +1059,32 @@ function Game:drawLevel()
         end
       elseif t == 4 then
         if st.id == "laguna" or st.id == "porto" or st.id == "cisterne" then
-          -- a tarred wooden stilt bound with rope
+          -- a stilt platform: a plank deck across the whole group of posts, poles and bracing below
           local topR = (col[r - 1] or 0) ~= 4
+          local lN = ((L.tiles[c - 1] or {})[r] or 0) == 4
+          local rN = ((L.tiles[c + 1] or {})[r] or 0) == 4
           g.setColor(0.3, 0.2, 0.13)
-          g.rectangle("fill", px + 7, py, T - 14, T)
+          g.rectangle("fill", px + 10, py, T - 20, T)
           g.setColor(0.22, 0.14, 0.09)
-          g.rectangle("fill", px + 7, py, 4, T)
+          g.rectangle("fill", px + 10, py, 3, T)
+          if rN and not topR then
+            g.setColor(0.26, 0.17, 0.1)
+            g.setLineWidth(2)
+            g.line(px + T / 2, py + 4, px + T * 1.5, py + T - 4)
+            g.setLineWidth(1)
+          end
           if topR then
-            g.setColor(0.4, 0.27, 0.17)
-            g.ellipse("fill", px + T / 2, py + 1, T / 2 - 6, 3)
+            local x0 = lN and px or px + 2
+            local x1 = rN and px + T or px + T - 2
+            g.setColor(0.5, 0.34, 0.2)
+            g.rectangle("fill", x0, py, x1 - x0, 9, lN and 0 or 3, lN and 0 or 3)
+            g.setColor(0.36, 0.24, 0.14)
+            g.rectangle("fill", x0, py + 7, x1 - x0, 2)
+            g.rectangle("fill", px + ((c * 7) % 3) * 9 + 6, py, 1.5, 7)
+            g.setColor(0.62, 0.44, 0.27)
+            g.rectangle("fill", x0, py, x1 - x0, 2)
             g.setColor(0.7, 0.6, 0.4)
-            g.rectangle("fill", px + 6, py + 10, T - 12, 3)
+            g.rectangle("fill", px + 9, py + 13, T - 18, 3)
           end
         else
           -- a carved stone column
