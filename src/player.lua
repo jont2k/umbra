@@ -520,11 +520,22 @@ function Player:draw(game)
     g.arc("line", "open", cx, self:cy() + bob + 18, 8, math.pi * 1.2, math.pi * 1.8)
     return
   end
-  -- a warm halo of torchlight
+  -- a halo tinted with the player's colour, and a ring at their feet, so you can find yourself
   g.setBlendMode("add")
-  g.setColor(0.05, 0.035, 0.015, 1)
-  g.circle("fill", cx, self:cy(), 44)
+  g.setColor(0.05 + c[1] * 0.07, 0.04 + c[2] * 0.07, 0.02 + c[3] * 0.07, 1)
+  g.circle("fill", cx, self:cy(), 50)
+  g.setColor(c[1] * 0.08, c[2] * 0.08, c[3] * 0.08, 1)
+  g.circle("fill", cx, self:cy(), 30)
   g.setBlendMode("alpha")
+  if not self:isRolling() then
+    local fy = self.y + self.h + 1
+    g.setColor(c[1], c[2], c[3], 0.25)
+    g.ellipse("fill", cx, fy, 16, 4.5)
+    g.setColor(math.min(1, c[1] + 0.35), math.min(1, c[2] + 0.35), math.min(1, c[3] + 0.35), 0.85)
+    g.setLineWidth(2)
+    g.ellipse("line", cx, fy, 16, 4.5)
+    g.setLineWidth(1)
+  end
 
   local x, y = self.x, self.y
   local blink = self.invuln > 0 and self.dashTime <= 0 and not self:hasShield() and math.floor(t * 20) % 2 == 0
@@ -548,42 +559,60 @@ function Player:draw(game)
     g.circle("fill", cx + math.cos(self.rollSpin + 1.6) * 7, cy + math.sin(self.rollSpin + 1.6) * 7, 4)
     return
   end
-  -- flowing cloak behind
-  local flutter = math.sin(t * 8 + self.id) * 3 - math.min(8, math.abs(self.vx) / 40)
-  col(c[1] * 0.62, c[2] * 0.62, c[3] * 0.62)
-  g.polygon("fill", cx - f * 1, y + 7, cx - f * 7, y + 8, cx - f * (13 - flutter), y + 27, cx - f * 3, y + 25)
-  -- legs: hose and tall boots
-  local step = math.sin(self.walk * 1.6) * (self.onGround == false and 0 or 3)
-  col(0.3, 0.26, 0.22)
-  g.rectangle("fill", cx - 5 + step, y + 19, 4, 9)
-  g.rectangle("fill", cx + 1 - step, y + 19, 4, 9)
-  col(0.32, 0.2, 0.12)
-  g.rectangle("fill", cx - 6 + step, y + 23, 6, 5)
-  g.rectangle("fill", cx + 0 - step, y + 23, 6, 5)
-  -- leather jerkin with a belt and a gold buckle
-  col(0.5, 0.34, 0.2)
-  g.rectangle("fill", x + 4, y + 9, 12, 13, 3, 3)
-  col(0.4, 0.27, 0.16)
-  g.line(cx - 1, y + 10, cx - 1, y + 20)
-  col(0.22, 0.14, 0.08)
-  g.rectangle("fill", x + 4, y + 17, 12, 2)
-  col(D.brass[1], D.brass[2], D.brass[3])
-  g.rectangle("fill", cx + f * 1 - 1.5, y + 16.5, 3, 3)
-  -- cloak clasp and shoulders
-  col(c[1], c[2], c[3])
-  g.ellipse("fill", cx, y + 9, 7, 3)
-  col(D.brass[1], D.brass[2], D.brass[3])
-  g.circle("fill", cx + f * 2, y + 9, 1.5)
-  -- head under a pointed hood
-  col(0.9, 0.75, 0.6)
-  g.circle("fill", cx + f, y + 5, 5)
-  g.setColor(0.1, 0.08, 0.06, a)
-  g.rectangle("fill", cx + f * 3, y + 4.5, 2, 2)
-  col(c[1] * 0.85, c[2] * 0.85, c[3] * 0.85)
-  g.arc("fill", "pie", cx + f * 0.5, y + 4.5, 6.5, math.pi, 2 * math.pi)
-  g.rectangle("fill", cx - f * 4 - 2, y + 4, 4, 5)
-  g.polygon("fill", cx - f * 5, y + 4, cx - f * 1, y - 1, cx - f * 9, y + 1 + math.sin(t * 6) * 1)
-  g.rectangle("fill", cx - f * 6 - 1.5, y + 3, 3, 7)
+  -- the body is drawn twice: first as a dark silhouette nudged in four directions (an outline that
+  -- separates the hero from any background), then normally on top
+  local sil = false
+  local function col(r, gg, b)
+    if sil then g.setColor(0.03, 0.02, 0.05, a)
+    elseif flash then g.setColor(1, 1, 1, a) else g.setColor(r, gg, b, a) end
+  end
+  local function drawBody()
+    local x, y = x, y
+    local cx = cx
+    -- flowing cloak behind
+    local flutter = math.sin(t * 8 + self.id) * 3 - math.min(8, math.abs(self.vx) / 40)
+    col(c[1] * 0.62, c[2] * 0.62, c[3] * 0.62)
+    g.polygon("fill", cx - f * 1, y + 7, cx - f * 7, y + 8, cx - f * (13 - flutter), y + 27, cx - f * 3, y + 25)
+    -- legs: hose and tall boots
+    local step = math.sin(self.walk * 1.6) * (self.onGround == false and 0 or 3)
+    col(0.3, 0.26, 0.22)
+    g.rectangle("fill", cx - 5 + step, y + 19, 4, 9)
+    g.rectangle("fill", cx + 1 - step, y + 19, 4, 9)
+    col(0.32, 0.2, 0.12)
+    g.rectangle("fill", cx - 6 + step, y + 23, 6, 5)
+    g.rectangle("fill", cx + 0 - step, y + 23, 6, 5)
+    -- leather jerkin with a belt and a gold buckle
+    col(0.5, 0.34, 0.2)
+    g.rectangle("fill", x + 4, y + 9, 12, 13, 3, 3)
+    col(0.4, 0.27, 0.16)
+    g.line(cx - 1, y + 10, cx - 1, y + 20)
+    col(0.22, 0.14, 0.08)
+    g.rectangle("fill", x + 4, y + 17, 12, 2)
+    col(D.brass[1], D.brass[2], D.brass[3])
+    g.rectangle("fill", cx + f * 1 - 1.5, y + 16.5, 3, 3)
+    -- cloak clasp and shoulders
+    col(c[1], c[2], c[3])
+    g.ellipse("fill", cx, y + 9, 7, 3)
+    col(D.brass[1], D.brass[2], D.brass[3])
+    g.circle("fill", cx + f * 2, y + 9, 1.5)
+    -- head under a pointed hood
+    col(0.9, 0.75, 0.6)
+    g.circle("fill", cx + f, y + 5, 5)
+    col(0.1, 0.08, 0.06)
+    g.rectangle("fill", cx + f * 3, y + 4.5, 2, 2)
+    col(c[1] * 0.85, c[2] * 0.85, c[3] * 0.85)
+    g.arc("fill", "pie", cx + f * 0.5, y + 4.5, 6.5, math.pi, 2 * math.pi)
+    g.rectangle("fill", cx - f * 4 - 2, y + 4, 4, 5)
+    g.polygon("fill", cx - f * 5, y + 4, cx - f * 1, y - 1, cx - f * 9, y + 1 + math.sin(t * 6) * 1)
+    g.rectangle("fill", cx - f * 6 - 1.5, y + 3, 3, 7)
+
+  end
+  sil = true
+  for _, o in ipairs({{-1.5, 0}, {1.5, 0}, {0, -1.5}, {0, 1.5}}) do
+    g.push(); g.translate(o[1], o[2]); drawBody(); g.pop()
+  end
+  sil = false
+  drawBody()
 
   -- weapon / attack
   local wid = self:weaponId()
@@ -678,17 +707,29 @@ function Player:draw(game)
     g.setColor(1, 0.85, 0.3, 0.8)
     g.circle("line", cx, self:cy(), 16 + math.sin(t * 25) * 2)
   end
-  if game.multiplayer then
+  -- a "P1" tag with a pointer, always shown
+  do
+    local tag = "P" .. self.id
+    local ty = self.y - 34 + math.sin(t * 4 + self.id) * 2
+    local bright = {math.min(1, c[1] + 0.35), math.min(1, c[2] + 0.35), math.min(1, c[3] + 0.35)}
     g.setFont(Fonts.tiny)
-    g.setColor(0, 0, 0, 0.8)
-    g.printf("P" .. self.id, cx - 29, self.y - 25, 60, "center")
-    g.setColor(c)
-    g.printf("P" .. self.id, cx - 30, self.y - 26, 60, "center")
+    local tw = Fonts.tiny:getWidth(tag) + 14
+    g.setColor(0.05, 0.04, 0.1, 0.9)
+    g.rectangle("fill", cx - tw / 2, ty - 10, tw, 19, 5, 5)
+    g.setColor(bright)
+    g.setLineWidth(2)
+    g.rectangle("line", cx - tw / 2, ty - 10, tw, 19, 5, 5)
+    g.setLineWidth(1)
+    g.polygon("fill", cx - 5, ty + 9, cx + 5, ty + 9, cx, ty + 15)
+    g.setColor(1, 1, 1)
+    g.printf(tag, cx - 30, ty - 10, 60, "center")
+  end
+  if game.multiplayer then
     if not self.isLocal then
       g.setColor(0.05, 0.05, 0.05, 0.7)
-      g.rectangle("fill", cx - 15, self.y - 10, 30, 4)
+      g.rectangle("fill", cx - 15, self.y - 9, 30, 4)
       g.setColor(D.crimson)
-      g.rectangle("fill", cx - 15, self.y - 10, 30 * U.clamp(self.hp / self.maxHp, 0, 1), 4)
+      g.rectangle("fill", cx - 15, self.y - 9, 30 * U.clamp(self.hp / self.maxHp, 0, 1), 4)
     end
   end
 end

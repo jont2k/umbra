@@ -1749,6 +1749,46 @@ local function bar(g, x, y, w, h, k, col, back)
   for tx = x + 20, x + w - 4, 20 do g.rectangle("fill", tx, y, 1, h) end
 end
 
+-- a round portrait: the hero's hooded face in their cloak colour, a gold frame and their P-number
+local function drawPortrait(g, x, y, r, q, time)
+  local c = q.color
+  g.setColor(0.1, 0.09, 0.18)
+  g.circle("fill", x, y, r)
+  g.setColor(c[1] * 0.35, c[2] * 0.35, c[3] * 0.35)
+  g.circle("fill", x, y + r * 0.3, r * 0.75)
+  local k = r / 31
+  local alive = q.alive ~= false
+  -- shoulders and hood
+  g.setColor(c[1] * 0.8, c[2] * 0.8, c[3] * 0.8, alive and 1 or 0.4)
+  g.arc("fill", "pie", x, y + r * 0.95, r * 0.8, math.pi, 2 * math.pi)
+  g.polygon("fill", x - 15 * k, y + 4 * k, x - 13 * k, y - 12 * k, x, y - 22 * k, x + 13 * k, y - 12 * k, x + 15 * k, y + 4 * k, x + 9 * k, y + 14 * k, x - 9 * k, y + 14 * k)
+  g.setColor(0.9, 0.75, 0.6, alive and 1 or 0.4)
+  g.ellipse("fill", x, y + 1 * k, 9 * k, 10 * k)
+  g.setColor(0.1, 0.08, 0.06, alive and 1 or 0.4)
+  g.circle("fill", x - 3.5 * k, y, 1.5 * k)
+  g.circle("fill", x + 3.5 * k, y, 1.5 * k)
+  g.setColor(c[1] * 0.6, c[2] * 0.6, c[3] * 0.6, alive and 1 or 0.4)
+  g.arc("fill", "pie", x, y - 2 * k, 10 * k, math.pi, 2 * math.pi)
+  -- frame, flashing red when hurt
+  local hurt = (q.hurt or 0) > 0
+  g.setLineWidth(3)
+  g.setColor(hurt and {1, 0.3, 0.25} or BRASS)
+  g.circle("line", x, y, r)
+  g.setLineWidth(1)
+  if r > 20 then
+    local bx, by = x + r * 0.62, y + r * 0.62
+    g.setColor(0.05, 0.04, 0.1)
+    g.circle("fill", bx, by, 11)
+    g.setColor(math.min(1, c[1] + 0.35), math.min(1, c[2] + 0.35), math.min(1, c[3] + 0.35))
+    g.setLineWidth(2)
+    g.circle("line", bx, by, 11)
+    g.setLineWidth(1)
+    g.setFont(Fonts.tiny)
+    g.setColor(1, 1, 1)
+    g.printf("P" .. q.id, bx - 15, by - 9, 30, "center")
+  end
+end
+
 function Game:drawHUD()
   local g = love.graphics
   local p = self.me
@@ -1763,66 +1803,82 @@ function Game:drawHUD()
     end
   end
 
-  -- status plate
-  panel(14, 14, 300, 146)
-  bar(g, 26, 26, 276, 16, p.hp / p.maxHp, D.signal, {0.1, 0.06, 0.1})
-  g.setFont(Fonts.tiny)
-  g.setColor(PAPER)
-  g.print(string.format("%d / %d", math.ceil(p.hp), p.maxHp), 32, 25)
+  -- bottom-left: portrait, health bar, spell bar, gold and weapon
+  local px0, py0, pw, ph = 14, SH - 98, 380, 84
+  panel(px0, py0, pw, ph)
+  drawPortrait(g, px0 + 44, py0 + ph / 2, 31, p, self.time)
+  local bx0, bw0 = px0 + 86, pw - 100
+  bar(g, bx0, py0 + 14, bw0, 18, p.hp / p.maxHp, D.signal, {0.12, 0.05, 0.08})
   if p.barrier then
     g.setColor(D.teal)
-    g.rectangle("line", 24, 24, 280, 20, 2, 2)
-  end
-
-  local w = D.weapons[p.weapon]
-  g.setFont(Fonts.small)
-  g.setColor(PAPER)
-  g.print(w.name:upper(), 26, 46)
-  for i = 1, w.combo do
-    local lit = p.comboTimer > 0 and i <= p.comboIdx
-    g.setColor(lit and D.sodium or {0.4, 0.4, 0.42})
-    g.rectangle(lit and "fill" or "line", 206 + i * 16, 52, 10, 10)
+    g.rectangle("line", bx0 - 2, py0 + 12, bw0 + 4, 22, 3, 3)
   end
   g.setFont(Fonts.tiny)
-  local ready = p.parryCd <= 0
-  g.setColor(ready and D.sodium or {0.5, 0.5, 0.5})
-  g.print(p.riposteT > 0 and "RIPOSTE READY" or (ready and "Parry: RMB / F" or "Parry recovering"), 26, 70)
-
+  g.setColor(PAPER)
+  g.print(string.format("%d / %d", math.ceil(p.hp), p.maxHp), bx0 + 6, py0 + 14)
   local sk = D.skills[p.skill]
   local maxCd = sk.cd * p.stats.cd
-  bar(g, 26, 94, 276, 18, 1 - p.skillCd / maxCd, {0.36, 0.28, 0.66}, {0.07, 0.06, 0.12})
-  g.setColor(PAPER)
-  g.print("E: " .. sk.name .. (p.skillCd <= 0 and "   ready" or ""), 32, 94)
-  -- gold and roll
+  local sReady = p.skillCd <= 0
+  local sLabel = "E " .. sk.name
+  local lw = Fonts.tiny:getWidth(sLabel) + 10
+  bar(g, bx0, py0 + 38, bw0 - lw, 10, 1 - p.skillCd / maxCd, sReady and {0.55, 0.42, 1} or {0.36, 0.28, 0.66}, {0.07, 0.06, 0.12})
+  g.setColor(sReady and {0.85, 0.75, 1} or {0.6, 0.58, 0.68})
+  g.printf(sLabel, bx0, py0 + 33, bw0, "right")
+  -- gold
   g.setColor(BRASS)
-  g.circle("fill", 34, 134, 8)
-  g.setColor(0.4, 0.3, 0.12)
-  g.circle("line", 34, 134, 5)
+  g.circle("fill", bx0 + 8, py0 + 66, 7)
+  g.setColor(0.55, 0.4, 0.15)
+  g.circle("line", bx0 + 8, py0 + 66, 4.5)
   g.setFont(Fonts.small)
   g.setColor(PAPER)
-  g.print(tostring(p.coins) .. " " .. D.currency, 48, 122)
+  g.print(tostring(p.coins), bx0 + 20, py0 + 54)
+  -- weapon and combo pips
+  local w = D.weapons[p.weapon]
   g.setFont(Fonts.tiny)
-  g.setColor(p.rollCd <= 0 and D.sodium or {0.5, 0.5, 0.5})
-  g.printf(p.rollCd <= 0 and "Roll: Shift" or "Roll...", 26, 125, 276, "right")
+  g.setColor(0.85, 0.82, 0.74)
+  local pipW = w.combo * 12
+  g.printf(w.name, bx0, py0 + 57, bw0 - pipW - 8, "right")
+  for i = 1, w.combo do
+    local lit = p.comboTimer > 0 and i <= p.comboIdx
+    g.setColor(lit and D.sodium or {0.42, 0.4, 0.5})
+    local qx, qy = bx0 + bw0 - pipW + (i - 1) * 12 + 4, py0 + 66
+    g.polygon(lit and "fill" or "line", qx, qy - 4, qx + 4, qy, qx, qy + 4, qx - 4, qy)
+  end
 
-  -- relic rack
+  -- relics: a slim row just above the plate
   if #p.relicList > 0 then
     local n = #p.relicList
-    local rw = math.min(560, 16 + n * 62)
-    panel(14, 166, rw, 40, 0.92)
+    local rw = math.min(SW - 40, 16 + n * 62)
+    panel(px0, py0 - 38, rw, 32, 0.9)
     g.setFont(Fonts.tiny)
     for i, id in ipairs(p.relicList) do
       local r = D.relicById[id]
-      local x = 24 + (i - 1) * 62
-      if x + 56 > 14 + rw then break end
+      local x = px0 + 10 + (i - 1) * 62
+      if x + 56 > px0 + rw then break end
       local spent = (id == "heart" and p.heartUsed)
       g.setColor(spent and {0.3, 0.3, 0.3} or {0.7, 0.5, 1})
-      g.polygon("fill", x + 6, 181, x + 10, 186, x + 6, 191, x + 2, 186)
+      g.polygon("fill", x + 6, py0 - 27, x + 10, py0 - 22, x + 6, py0 - 17, x + 2, py0 - 22)
       g.setColor(spent and {0.45, 0.45, 0.45} or PAPER)
       local label = r.short
       if id == "roulette" then label = label .. " " .. (4 - p.swingCount % 4) end
       if id == "dynamo" then label = label .. " " .. (p.barrier and "*" or (p.killCharge .. "/8")) end
-      g.print(label, x + 14, 177)
+      g.print(label, x + 14, py0 - 31)
+    end
+  end
+
+  -- co-op allies: small plates beside yours
+  do
+    local ax = px0 + pw + 10
+    for _, q in ipairs(self.playerList) do
+      if q ~= p then
+        panel(ax, SH - 58, 150, 44, 0.9)
+        drawPortrait(g, ax + 22, SH - 36, 15, q, self.time)
+        bar(g, ax + 44, SH - 42, 96, 10, q.alive and q.hp / q.maxHp or 0, D.signal, {0.12, 0.05, 0.08})
+        g.setFont(Fonts.tiny)
+        g.setColor(q.alive and PAPER or {0.5, 0.5, 0.5})
+        g.print(q.alive and ("P" .. q.id) or ("P" .. q.id .. " fallen"), ax + 46, SH - 32)
+        ax = ax + 160
+      end
     end
   end
 
@@ -1863,12 +1919,12 @@ function Game:drawHUD()
   if self.boss and self.boss.hp then
     local b = self.boss
     local w2 = 640
-    panel(SW / 2 - w2 / 2 - 14, SH - 70, w2 + 28, 58)
-    bar(g, SW / 2 - w2 / 2, SH - 34, w2, 12, b.hp / b.maxHp, b.phase == 2 and {1, 0.35, 0.1} or D.signal)
+    panel(SW / 2 - w2 / 2 - 14, 70, w2 + 28, 58)
+    bar(g, SW / 2 - w2 / 2, 106, w2, 12, b.hp / b.maxHp, b.phase == 2 and {1, 0.35, 0.1} or D.signal)
     g.setFont(Fonts.cinzel)
     g.setColor(PAPER)
     local name = (b.title or "The Hollow Sun"):upper()
-    g.printf(b.state == "stagger" and (name .. " - STAGGERED") or name, SW / 2 - w2 / 2, SH - 62, w2, "center")
+    g.printf(b.state == "stagger" and (name .. " - STAGGERED") or name, SW / 2 - w2 / 2, 78, w2, "center")
   end
 
   if self.banner and not self.perkChoice then
