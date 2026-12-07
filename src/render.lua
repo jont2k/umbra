@@ -1762,7 +1762,7 @@ function Game:draw()
   self:drawLevel()
   self:drawMoversAndProps()
   self:drawShrinesAndPickups()
-  for _, e in ipairs(self.enemies) do if e.tele then drawTele(e.tele, self.time) end end
+  for _, e in ipairs(self.enemies) do if e.tele and not e.tele.hide then drawTele(e.tele, self.time) end end
   if self.boss then for _, t in ipairs(self.boss.teles or {}) do drawTele(t, self.time) end end
   for _, e in ipairs(self.enemies) do E.draw(e, self.time) end
   if self.boss then self.boss:draw(self, self.time) end

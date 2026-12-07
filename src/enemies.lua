@@ -1,4 +1,6 @@
--- Enemy AI. Every attack has a wind-up with a visible telegraph (e.tele) before it can hurt,
+-- Enemy AI. Every attack has a wind-up (e.tele holds its hit area) before it can hurt. Missiles and
+-- ground attacks show their telegraph; body attacks (pounce, swoop, bash, fire breath) set
+-- tele.hide and are read from the creature's wind-up pose instead,
 -- and every hit can be parried. AI runs on the host only; clients receive snapshots.
 -- Each kind has hurtboxes (D.enemies[k].boxes): blades, bolts and blasts hit those, and running
 -- into one costs you its contact damage.
@@ -152,7 +154,7 @@ function E.crawler(e, dt, game)
       e.face = p:cx() > cx and 1 or -1
       e.state, e.t, e.vx = "wind", 0.6, 0
       local len = 200
-      e.tele = {k = "rect", x = e.face > 0 and e.x or e.x - len, y = e.y - 6, w = e.w + len, h = e.h + 6, p = 0}
+      e.tele = {k = "rect", x = e.face > 0 and e.x or e.x - len, y = e.y - 6, w = e.w + len, h = e.h + 6, p = 0, hide = true}
     end
   elseif e.state == "wind" then
     e.vx = 0
@@ -217,7 +219,7 @@ function E.shade(e, dt, game)
     local tp = game:playerById(e.target)
     if e.t > 0.45 and tp and tp.alive then e.markX = U.lerp(e.markX, tp:cx(), math.min(1, dt * 6)) end
     local gy = L:groundBelow(e.markX, cy) or (L.H * L.TILE)
-    e.tele = {k = "rect", x = e.markX - 26, y = cy, w = 52, h = math.max(8, gy - cy), p = U.clamp(1 - e.t, 0, 1), lock = e.t <= 0.45}
+    e.tele = {k = "rect", x = e.markX - 26, y = cy, w = 52, h = math.max(8, gy - cy), p = U.clamp(1 - e.t, 0, 1), lock = e.t <= 0.45, hide = true}
     if e.t <= 0 then
       local t = e.tele
       game:hurtPlayersInRect(t.x, t.y, t.w, t.h, 18, e)
@@ -445,7 +447,7 @@ function E.shield(e, dt, game)
       e.vx = (math.abs(p:cx() - cx) > 70 and not edgeAhead(e, L)) and 55 * e.face or 0
       if e.cd <= 0 and math.abs(p:cx() - cx) < 150 then
         e.state, e.t, e.vx = "brace", 0.7, 0
-        e.tele = {k = "rect", x = e.face > 0 and e.x + e.w or e.x - 110, y = e.y + 4, w = 110, h = e.h - 4, p = 0}
+        e.tele = {k = "rect", x = e.face > 0 and e.x + e.w or e.x - 110, y = e.y + 4, w = 110, h = e.h - 4, p = 0, hide = true}
       end
     else
       patrol(e, 40, L)
@@ -514,7 +516,7 @@ function E.flamer(e, dt, game)
     if p and e.cd <= 0 and math.abs(p:cy() - cy) < 60 then
       e.face = p:cx() > cx and 1 or -1
       e.state, e.t, e.vx = "wind", 0.7, 0
-      e.tele = {k = "rect", x = e.face > 0 and e.x + e.w - 4 or e.x - reach + 4, y = e.y + 6, w = reach, h = 34, p = 0}
+      e.tele = {k = "rect", x = e.face > 0 and e.x + e.w - 4 or e.x - reach + 4, y = e.y + 6, w = reach, h = 34, p = 0, hide = true}
     end
   elseif e.state == "wind" then
     e.vx = 0

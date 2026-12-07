@@ -139,12 +139,15 @@ Prices rise with each chapter. In singleplayer the game pauses while you shop.
 ### Spells (one slot, on E)
 Shadowstep (dash), Arcane Ward (invulnerability), Sunburst (drives the Gloom back and stuns foes), Mistwalk (teleport), Berserker Draught (attack speed), Lance of Light (piercing bolt).
 
-### Bestiary (every attack is telegraphed in red, then flashes when locked in)
+### Bestiary
+
+Missiles and ground attacks are marked in red first (sight lines, blast circles, shockwave zones). Body attacks (the wolf's pounce, the wraith's swoop, the skeleton's shield bash, the salamander's fire breath) have no marker: watch for the creature tensing up and its eyes flaring red.
+
 | Foe | From | Attack |
 |---|---|---|
-| Shadow Wolf | Chapter I | A red lane shows its pounce |
+| Shadow Wolf | Chapter I | Crouches, eyes flaring, then pounces along the ground |
 | Goblin Archer | Chapter I | A sight line tracks you, locks, then he looses (parry it back) |
-| Wraith | Chapter I | Marks a column beneath you, then drops on it |
+| Wraith | Chapter I | Hovers over you, reaches out its claws, then swoops straight down |
 | Eye Totem | Chapter I | Fixed. Its eye swivels onto you, locks, then fires a three-bolt burst |
 | Ogre | Chapter II | Heaves its club while a shockwave zone lights up on both sides |
 | Skeleton Shieldbearer | Chapter II | Blocks blows from the front; shoves forward with a shield bash. Get behind it, hit from above, or break the shield with a warhammer finisher |
@@ -152,7 +155,7 @@ Shadowstep (dash), Arcane Ward (invulnerability), Sunburst (drives the Gloom bac
 | Kobold Alchemist | Chapter III | A blast circle marks where its flask will land |
 | Goblin Catapult | Chapter III | Fixed. Two blast circles bloom on the ground around you, then the stones come down |
 | Wyvern | Chapter III | A big flyer. Firebombs a row of three columns, or rakes the ground with a fan of five fireballs |
-| Salamander | Chapter IV | A lane of fire ahead lights up, then it breathes it for a second |
+| Salamander | Chapter IV | Rears up, then breathes a stream of fire ahead of it for a second |
 
 ## Co-op (online, up to 4 players)
 
