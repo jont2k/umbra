@@ -2040,22 +2040,23 @@ function Game:drawHUD()
     g.polygon(lit and "fill" or "line", qx, qy - 4, qx + 4, qy, qx, qy + 4, qx - 4, qy)
   end
 
-  -- relics: a row of icons just above the plate; hover one to read what it does
+  -- relics: icons in a panel beside the health plate; hover one to read what it does
   local hoverRelic
   if #p.relicList > 0 or (p.blessings or 0) > 0 then
     local n = #p.relicList
     local step, size = 30, 0.95
-    local perRow = math.floor((SW - 60) / step)
+    local rx0 = px0 + pw + 10
+    local perRow = math.floor((SW - rx0 - 70) / step)
     local rows = math.max(1, math.ceil(n / perRow))
     local rw = 14 + math.min(n, perRow) * step + ((p.blessings or 0) > 0 and 46 or 0)
     local rh = 8 + rows * 30
-    local ry0 = py0 - rh - 6
-    panel(px0, ry0, rw, rh, 0.9)
+    local ry0 = py0 + ph - rh
+    panel(rx0, ry0, rw, rh, 0.9)
     local mx, my = love.mouse.getPosition()
     for i, id in ipairs(p.relicList) do
       local col = (i - 1) % perRow
       local row = math.floor((i - 1) / perRow)
-      local x, y = px0 + 22 + col * step, ry0 + 19 + row * 30
+      local x, y = rx0 + 22 + col * step, ry0 + 19 + row * 30
       local spent = (id == "heart" and p.heartUsed)
       relicIcon(g, x, y, self.time, size, id)
       if spent then
@@ -2076,7 +2077,7 @@ function Game:drawHUD()
       if math.abs(mx - x) < 13 and math.abs(my - y) < 13 then hoverRelic = {id = id, x = x, y = ry0} end
     end
     if (p.blessings or 0) > 0 then
-      local x, y = px0 + 22 + math.min(n, perRow) * step + 6, ry0 + 19
+      local x, y = rx0 + 22 + math.min(n, perRow) * step + 6, ry0 + 19
       relicIcon(g, x, y, self.time, size, "vigor")
       g.setFont(Fonts.tiny)
       g.setColor(PAPER)
@@ -2104,15 +2105,15 @@ function Game:drawHUD()
 
   -- co-op allies: small plates beside yours
   do
-    local ax = px0 + pw + 10
+    local ax, ay = px0, py0 - 52
     for _, q in ipairs(self.playerList) do
       if q ~= p then
-        panel(ax, SH - 58, 150, 44, 0.9)
-        drawPortrait(g, ax + 22, SH - 36, 15, q, self.time)
-        bar(g, ax + 44, SH - 42, 96, 10, q.alive and q.hp / q.maxHp or 0, D.signal, {0.12, 0.05, 0.08})
+        panel(ax, ay, 150, 44, 0.9)
+        drawPortrait(g, ax + 22, ay + 22, 15, q, self.time)
+        bar(g, ax + 44, ay + 16, 96, 10, q.alive and q.hp / q.maxHp or 0, D.signal, {0.12, 0.05, 0.08})
         g.setFont(Fonts.tiny)
         g.setColor(q.alive and PAPER or {0.5, 0.5, 0.5})
-        g.print(q.alive and ("P" .. q.id) or ("P" .. q.id .. " fallen"), ax + 46, SH - 32)
+        g.print(q.alive and ("P" .. q.id) or ("P" .. q.id .. " fallen"), ax + 46, ay + 26)
         ax = ax + 160
       end
     end

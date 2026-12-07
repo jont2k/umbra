@@ -76,7 +76,7 @@ The two ranged weapons fire at the cursor instead of swinging. Your relics work 
 
 ## Relics
 
-Relics are enchanted trinkets that change how you fight, not stat boosts. There are 23 of them. You get them from **shrines of the old gods** (pick 1 of 3; the shrine also heals you 30%), from every **boss** (pick 1 of 3), or from the merchant. Each can be held once. Your relics sit as icons above the health bar, with counters where they have one; hover an icon to read what it does.
+Relics are enchanted trinkets that change how you fight, not stat boosts. There are 23 of them. You get them from **shrines of the old gods** (pick 1 of 3; the shrine also heals you 30%), from every **boss** (pick 1 of 3), or from the merchant. Each can be held once. Your relics sit as icons beside the health bar, with counters where they have one; hover an icon to read what it does.
 
 | Relic | What it does |
 |---|---|
