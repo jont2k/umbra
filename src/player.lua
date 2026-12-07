@@ -75,6 +75,7 @@ function Player:addRelic(id)
   if not D.relicById[id] or self.relics[id] then return end
   self.relics[id] = true
   self.relicList[#self.relicList + 1] = id
+  if id == "cloud" then self.stats.jumps = self.stats.jumps + 1 end
 end
 
 function Player:updateLocal(dt, game, inp)
@@ -98,6 +99,28 @@ function Player:updateLocal(dt, game, inp)
     if self.swing.t >= self.swing.dur then self.swing = nil end
   end
   self.aim = U.atan2(inp.my - self:cy(), inp.mx - self:cx())
+  self.aimX, self.aimY = inp.mx, inp.my
+  -- Hawk Familiar: a spirit hawk shoots the nearest foe every 2.5s
+  if self:hasRelic("hawk") and self.alive then
+    self.hawkT = (self.hawkT or 2.5) - dt
+    if self.hawkT <= 0 then
+      local best, bd = nil, 520
+      for _, e in ipairs(game.enemies) do
+        if not e.dead then
+          local d = U.dist(self:cx(), self:cy(), e.x + e.w / 2, e.y + e.h / 2)
+          if d < bd then best, bd = e, d end
+        end
+      end
+      if best then
+        self.hawkT = 2.5
+        local hx, hy = self:cx() + math.cos(game.time * 2) * 22, self.y - 22
+        local a = U.atan2(best.y + best.h / 2 - hy, best.x + best.w / 2 - hx)
+        game:firePlayerShot(self, "arrow", hx, hy, {a - 0.04}, self.stats.dmg * 0.9)
+      else
+        self.hawkT = 0.3
+      end
+    end
+  end
   if not self.swing then self.face = math.cos(self.aim) >= 0 and 1 or -1 end
   if not self.alive then self.vx, self.vy = 0, 0; return end
 
@@ -244,6 +267,7 @@ function Player:attack(game)
     game:addText(self:cx(), self.y - 34, w.name .. "!", D.brass)
   end
   local mul = self.stats.dmg * (finisher and w.finisher or 1)
+  if self:hasRelic("bloodpact") and self.hp < self.maxHp * 0.4 then mul = mul * 2 end
   if self.riposteT > 0 then
     mul = mul * D.parry.riposteMul
     self.riposteT = 0
@@ -257,6 +281,9 @@ function Player:attack(game)
   end
   if self:hasRelic("echo") then
     self.echoes[#self.echoes + 1] = {t = 0.16, wid = wid, a = a, idx = idx, mul = mul * 0.5}
+  end
+  if finisher and self:hasRelic("starfall") and self.aimX then
+    game:firePlayerShot(self, "star", self.aimX + 60, self.aimY - 418, {math.pi / 2 + 0.14}, self.stats.dmg)
   end
   if finisher and self:hasRelic("overpress") then
     game:firePlayerShot(self, "wave", self:cx() + math.cos(a) * 20, self:cy() + math.sin(a) * 20, {a})
@@ -706,6 +733,20 @@ function Player:draw(game)
   if self.isLocal and self.riposteT > 0 then
     g.setColor(1, 0.85, 0.3, 0.8)
     g.circle("line", cx, self:cy(), 16 + math.sin(t * 25) * 2)
+  end
+  if self.isLocal and self:hasRelic("hawk") then
+    -- the spirit hawk circling overhead
+    local hx, hy = cx + math.cos(t * 2) * 22, self.y - 22 + math.sin(t * 4) * 3
+    local flap = math.sin(t * 14) * 4
+    g.setColor(0.65, 0.9, 1, 0.85)
+    g.polygon("fill", hx - 9, hy - flap, hx, hy + 2, hx + 9, hy - flap, hx, hy - 2)
+    g.circle("fill", hx + (math.sin(t * 2) > 0 and -3 or 3), hy - 1, 2)
+  end
+  if self.isLocal and self:hasRelic("bloodpact") and self.hp < self.maxHp * 0.4 then
+    g.setColor(0.9, 0.1, 0.15, 0.5 + 0.3 * math.sin(t * 10))
+    g.setLineWidth(2)
+    g.circle("line", cx, self:cy(), 22)
+    g.setLineWidth(1)
   end
   -- a "P1" tag with a pointer, always shown
   do

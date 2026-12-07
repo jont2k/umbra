@@ -120,6 +120,7 @@ end
 
 function E.update(e, dt, game)
   e.flash = math.max(0, e.flash - dt)
+  if e.frozen then e.frozen = e.frozen - dt; if e.frozen <= 0 then e.frozen = nil end end
   if e.burn then
     e.burn.t = e.burn.t - dt
     game:damageEnemy(e, e.burn.dps * dt, e.burn.by, true)
@@ -899,6 +900,17 @@ function E.draw(e, time)
     end
   end
 
+  if e.frozen then
+    -- encased in ice
+    g.setColor(0.6, 0.88, 1, 0.45)
+    g.rectangle("fill", x - 3, y - 3, w + 6, h + 6, 4, 4)
+    g.setColor(0.9, 0.98, 1, 0.9)
+    g.setLineWidth(1.5)
+    g.rectangle("line", x - 3, y - 3, w + 6, h + 6, 4, 4)
+    g.line(x + 2, y + 2, x + 8, y + 10)
+    g.line(x + w - 4, y + 4, x + w - 9, y + 12)
+    g.setLineWidth(1)
+  end
   if e.burn then
     for i = 1, 4 do
       local k = (time * 2 + i * 0.25) % 1

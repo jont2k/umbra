@@ -43,6 +43,7 @@ D.bolts = {
   reflect  = {dmg = 30, speed = 950, life = 1.2, size = 7, pierce = 1, color = {0.75, 0.9, 1}},
   wave     = {dmg = 18, speed = 720, life = 0.42, size = 16, pierce = 8, color = {0.75, 1, 0.9}, wave = true},
   mine     = {dmg = 34, speed = 0, life = 8, size = 22, pierce = 0, explode = 74, arm = 0.35, color = {0.75, 0.5, 1}, mine = true},
+  star     = {dmg = 26, speed = 950, life = 0.44, size = 8, pierce = 0, explode = 70, color = {1, 0.95, 0.6}, star = true},
   shock    = {dmg = 20, speed = 0, life = 0.02, size = 4, pierce = 0, explode = 120, stun = 1.2, color = {0.55, 0.85, 1}, shock = true},
 }
 
@@ -77,9 +78,30 @@ D.relics = {
   {id = "spin",      name = "Whirlwind Charm",   short = "WHRL", desc = "Attack while rolling to spin, slashing everything around you."},
   {id = "heart",     name = "Phoenix Feather",   short = "PHNX", desc = "Once per chapter, survive a killing blow and become untouchable for 2s."},
   {id = "deflect",   name = "Mirror Shield",     short = "MIRR", desc = "Missiles you cut out of the air fly back as your own."},
+  {id = "vampire",   name = "Vampire Fang",      short = "FANG", desc = "Every kill heals you for 3 HP."},
+  {id = "frost",     name = "Frost Rune",        short = "FRST", desc = "Every 4th hit freezes the foe solid for 1.2s."},
+  {id = "thorns",    name = "Bramble Mail",      short = "BRMB", desc = "Foes that hurt you take 25 damage back."},
+  {id = "hawk",      name = "Hawk Familiar",     short = "HAWK", desc = "A spirit hawk looses an arrow at the nearest foe every 2.5s."},
+  {id = "starfall",  name = "Starfall Sigil",    short = "STAR", desc = "Combo finishers call a falling star down onto the cursor."},
+  {id = "bloodpact", name = "Blood Pact",        short = "PACT", desc = "While below 40% health, your attacks deal double damage."},
+  {id = "battery",   name = "Arcane Battery",    short = "BATT", desc = "Every kill cuts 1.5s off your spell's recharge."},
+  {id = "midas",     name = "Midas Coin",        short = "MIDS", desc = "Foes you slay drop 50% more gold."},
+  {id = "cloud",     name = "Cloud Boots",       short = "CLOD", desc = "Gain a double jump (one more mid-air jump)."},
 }
 D.relicById = {}
 for _, r in ipairs(D.relics) do D.relicById[r.id] = r end
+
+-- Blessings: offered in place of relics once every relic has been claimed (so a shrine or a fallen
+-- boss always has something to give). Unlike relics they can be taken again and again.
+D.boons = {
+  {id = "vigor",   name = "Blessing of Vigor",   desc = "+20 max HP and heal fully."},
+  {id = "might",   name = "Blessing of Might",   desc = "All your attacks deal 15% more damage."},
+  {id = "fortune", name = "Dragon's Hoard",      desc = "A heap of gold: +60 gold, more in later chapters."},
+  {id = "haste",   name = "Blessing of Haste",   desc = "Your spell recharges 15% faster."},
+  {id = "reach",   name = "Blessing of Reach",   desc = "Your blades reach 10% further."},
+}
+D.boonById = {}
+for _, b in ipairs(D.boons) do b.boon = true; D.boonById[b.id] = b end
 
 -- The bestiary. boxes = hurtboxes {ox, oy, w, h} drawn facing right (mirrored when facing left):
 -- your blades, arrows and spells hit these. touch = contact damage when you run into one.

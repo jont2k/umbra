@@ -55,7 +55,7 @@ function Game:grantStartingKit(stage)
   local p = self.me
   p:equip({kind = "weapon", item = D.weaponPool[love.math.random(1, #D.weaponPool)]})
   for _ = 1, stage - 1 do
-    local opts = self:rollPerks(1)
+    local opts = self:rollPerks(1, true)
     if opts[1] then p:addRelic(opts[1].id) end
   end
 end
@@ -266,6 +266,7 @@ function Game:clientUpdate(dt)
     e.x = e.x + (e.vx or 0) * dt
     if D.enemies[e.kind] and D.enemies[e.kind].flyer then e.y = e.y + (e.vy or 0) * dt end
     e.flash = math.max(0, (e.flash or 0) - dt)
+    if e.frozen then e.frozen = e.frozen - dt; if e.frozen <= 0 then e.frozen = nil end end
   end
   self:updateEnemyShots(dt)
   if self.boss then
@@ -330,6 +331,16 @@ function Game:hurtPlayer(p, dmg, src, kx)
   end
   self:hurtRaw(p, dmg)
   self:fxEvent({k = "hurt", i = p.id, d = dmg, kx = kx})
+  -- Bramble Mail: whoever hurt you gets the thorns
+  if src and self:relicsOf(p).thorns then
+    if src == self.boss and src.vulnerable and src:vulnerable() then
+      self:damageBoss(15)
+      self:fxEvent({k = "thorns", x = p:cx(), y = p:cy()})
+    elseif src.kind and D.enemies[src.kind] and not src.dead and src.hp then
+      self:damageEnemy(src, 25, p.id)
+      self:fxEvent({k = "thorns", x = p:cx(), y = p:cy()})
+    end
+  end
   return true
 end
 
@@ -564,6 +575,11 @@ function Game:applyFx(e)
     local me = self.me
     if e.by == self.localId and me.alive then
       if me.stats.leech > 0 then self:localEvent("heal", {amt = me.stats.leech}) end
+      if me:hasRelic("vampire") and me.hp < me.maxHp then
+        self:localEvent("heal", {amt = 3})
+        self:addParticles(me:cx(), me:cy(), 5, {0.9, 0.15, 0.2}, 80, 0.3)
+      end
+      if me:hasRelic("battery") then me.skillCd = math.max(0, me.skillCd - 1.5) end
       if me:hasRelic("momentum") then
         me.rollCd, me.airRolled = 0, false
         me.airJumps = math.min(me.airJumps + 1, me.stats.jumps + 2)
@@ -580,8 +596,14 @@ function Game:applyFx(e)
     -- gold: the killer takes the purse, allies a share
     if e.c and e.by then
       local amt = e.by == self.localId and e.c or math.floor(e.c / 2)
+      if e.by == self.localId and self.me:hasRelic("midas") then amt = math.floor(amt * 1.5 + 0.5) end
       if amt > 0 then self:gainCoins(amt, e.x, e.y) end
     end
+  elseif k == "frost" then
+    self:addRing(tonumber(e.x) or 0, tonumber(e.y) or 0, 30, {0.6, 0.9, 1}, 0.35)
+    self:addParticles(tonumber(e.x) or 0, tonumber(e.y) or 0, 12, {0.75, 0.95, 1}, 160, 0.4)
+  elseif k == "thorns" then
+    self:addParticles(tonumber(e.x) or 0, tonumber(e.y) or 0, 10, {0.4, 0.75, 0.3}, 200, 0.3)
   elseif k == "bounty" then
     self:gainCoins(tonumber(e.c) or 0, self.me:cx(), self.me.y - 60)
   elseif k == "bossdown" then
@@ -591,7 +613,7 @@ function Game:applyFx(e)
     self:gainCoins(tonumber(e.c) or 0, self.me:cx(), self.me.y - 60)
     if self.me.alive then
       local opts = self:rollPerks(3)
-      if #opts > 0 then self.perkChoice = {options = opts, title = "Claim a relic from the fallen"} end
+      self.perkChoice = {options = opts, title = self:offerTitle(opts, "Claim a relic from the fallen")}
     end
   elseif k == "barrier" then
     local p = self.players[e.i]
@@ -701,6 +723,14 @@ function Game:bladeHitsEnemy(p, e, dmg)
   end
   if rel.thermal then
     e.burn = {t = 3, dps = math.max(4, dmg * 0.6 / 3), by = p.id, spread = true}
+  end
+  if rel.frost then
+    p.frostCount = (p.frostCount or 0) + 1
+    if p.frostCount % 4 == 0 and not e.dead then
+      e.stun, e.tele, e.state = math.max(e.stun or 0, 1.2), nil, "idle"
+      e.frozen = 1.2
+      self:fxEvent({k = "frost", x = e.x + e.w / 2, y = e.y + e.h / 2})
+    end
   end
   self:damageEnemy(e, dmg, p.id)
   if rel.arc then
@@ -961,7 +991,8 @@ function Game:checkShrines()
   for _, s in ipairs(self.level.shrines) do
     if not self.usedShrines[s.id] and math.abs(p:cx() - s.x) < 34 and math.abs(p.y + p.h - s.y) < 40 then
       self.usedShrines[s.id] = true
-      self.perkChoice = {options = self:rollPerks(3), title = "The old gods offer a relic"}
+      local opts = self:rollPerks(3)
+      self.perkChoice = {options = opts, title = self:offerTitle(opts, "The old gods offer a relic")}
       self:addRing(s.x, s.y - 30, 60, {1, 0.85, 0.5}, 0.5)
       self:localEvent("heal", {amt = math.floor(p.maxHp * 0.3)})
       return
@@ -969,7 +1000,9 @@ function Game:checkShrines()
   end
 end
 
-function Game:rollPerks(n)
+-- Offer n choices: relics you don't hold yet first, topped up with blessings once the relics run
+-- out, so an offer is never empty (an empty offer would leave the game paused on a blank screen).
+function Game:rollPerks(n, relicsOnly)
   local pool = {}
   for _, r in ipairs(D.relics) do
     if not self.me:hasRelic(r.id) then pool[#pool + 1] = r end
@@ -979,7 +1012,34 @@ function Game:rollPerks(n)
     if #pool == 0 then break end
     out[#out + 1] = table.remove(pool, love.math.random(1, #pool))
   end
+  if not relicsOnly then
+    local boons = {}
+    for _, b in ipairs(D.boons) do boons[#boons + 1] = b end
+    while #out < n and #boons > 0 do
+      out[#out + 1] = table.remove(boons, love.math.random(1, #boons))
+    end
+  end
   return out
+end
+
+-- the heading for a relic offer: says so when the gods have run out of relics
+function Game:offerTitle(opts, default)
+  for _, o in ipairs(opts) do if not o.boon then return default end end
+  return "Every relic is yours. The gods offer a blessing"
+end
+
+-- grant a relic, or apply a blessing
+function Game:grantPerk(perk)
+  local p = self.me
+  if not perk.boon then p:addRelic(perk.id); return end
+  if perk.id == "vigor" then
+    p.maxHp = p.maxHp + 20
+    self:localEvent("heal", {amt = 999, mh = p.maxHp})
+  elseif perk.id == "might" then p.stats.dmg = p.stats.dmg * 1.15
+  elseif perk.id == "fortune" then self:gainCoins(math.floor(60 * self:priceMul()), p:cx(), p.y - 40)
+  elseif perk.id == "haste" then p.stats.cd = p.stats.cd * 0.85
+  elseif perk.id == "reach" then p.stats.reach = p.stats.reach * 1.1 end
+  p.blessings = (p.blessings or 0) + 1
 end
 
 function Game:choosePerk(i)
@@ -987,7 +1047,7 @@ function Game:choosePerk(i)
   if not pc or not pc.options[i] then return end
   local perk = pc.options[i]
   self.perkChoice = nil
-  self.me:addRelic(perk.id)
+  self:grantPerk(perk)
   self:addText(self.me:cx(), self.me.y - 24, perk.name, D.brass)
 end
 
@@ -1028,7 +1088,7 @@ function Game:rollStock()
   items[#items + 1] = {kind = "gadget", item = r, name = "Spell: " .. D.skills[r].name, desc = D.skills[r].desc, price = math.floor(D.shop.gadget * pm)}
   local v = self:rollPerks(1)[1]
   if v then
-    items[#items + 1] = {kind = "relic", item = v.id, name = v.name, desc = v.desc,
+    items[#items + 1] = {kind = v.boon and "boon" or "relic", item = v.id, name = v.name, desc = v.desc,
                          price = math.floor((D.shop.relic + 20 * (self.relicsBought or 0)) * pm)}
   end
   items[#items + 1] = {kind = "ration", name = "Healing Potion", desc = "Quaff it down: restore 40 HP", price = math.floor(D.shop.ration * pm)}
@@ -1073,8 +1133,8 @@ function Game:buy(i)
   it.sold = true
   if it.kind == "blade" then p:equip({kind = "weapon", item = it.item})
   elseif it.kind == "gadget" then p:equip({kind = "skill", item = it.item})
-  elseif it.kind == "relic" then
-    p:addRelic(it.item)
+  elseif it.kind == "relic" or it.kind == "boon" then
+    self:grantPerk(D.relicById[it.item] or D.boonById[it.item])
     self.relicsBought = (self.relicsBought or 0) + 1
   elseif it.kind == "ration" then self:localEvent("heal", {amt = 40})
   elseif it.kind == "plate" then
@@ -1094,7 +1154,7 @@ function Game:reroll()
   shop.rerolls = shop.rerolls + 1
   local fresh = self:rollStock()
   for i, it in ipairs(shop.items) do
-    if not it.sold and (it.kind == "blade" or it.kind == "gadget" or it.kind == "relic") and fresh[i] then shop.items[i] = fresh[i] end
+    if not it.sold and (it.kind == "blade" or it.kind == "gadget" or it.kind == "relic" or it.kind == "boon") and fresh[i] then shop.items[i] = fresh[i] end
   end
 end
 
@@ -1186,7 +1246,7 @@ function Game:snapshot()
   for _, e in ipairs(self.enemies) do
     es[#es + 1] = {i = e.id, k = e.kind, x = e.x, y = e.y, vx = e.vx, vy = e.vy, h = e.hp, m = e.maxHp,
                    f = e.face, s = e.state, st = e.stun > 0, tl = e.tele, el = e.elite, bn = e.burn and true or nil,
-                   aa = e.aimA}
+                   aa = e.aimA, fz = (e.frozen or 0) > 0 or nil}
   end
   for _, s in ipairs(self.eshots) do ss[#ss + 1] = {s.x, s.y, s.vx, s.vy, s.r, s.g or 0} end
   local snap = {t = "s", sg = self.stage, d = self.darkX, ds = self.darkSpeed, tm = self.time, sc = self.stageTime, p = ps, e = es, es = ss, ba = self.bossActive, bd = self.bossDone}
@@ -1231,6 +1291,7 @@ function Game:applySnapshot(s)
       e.x, e.y, e.vx, e.vy, e.hp, e.maxHp = r.x, r.y, r.vx, r.vy, r.h, r.m
       e.face, e.state, e.tele, e.stun, e.elite = r.f or 1, r.s, r.tl, r.st and 1 or 0, r.el
       e.burn, e.aimA = r.bn and {t = 1, dps = 0} or nil, tonumber(r.aa)
+      e.frozen = r.fz and 0.2 or nil
       list[#list + 1] = e
       seen[r.i] = true
     end

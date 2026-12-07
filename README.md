@@ -76,7 +76,7 @@ The two ranged weapons fire at the cursor instead of swinging. Your relics work 
 
 ## Relics
 
-Relics are enchanted trinkets that change how you fight, not stat boosts. You get them from **shrines of the old gods** (pick 1 of 3; the shrine also heals you 30%), from every **boss** (pick 1 of 3), or from the merchant. Each can be held once, and your relics show on the HUD with any counters.
+Relics are enchanted trinkets that change how you fight, not stat boosts. There are 23 of them. You get them from **shrines of the old gods** (pick 1 of 3; the shrine also heals you 30%), from every **boss** (pick 1 of 3), or from the merchant. Each can be held once. Your relics sit as icons above the health bar, with counters where they have one; hover an icon to read what it does.
 
 | Relic | What it does |
 |---|---|
@@ -94,6 +94,17 @@ Relics are enchanted trinkets that change how you fight, not stat boosts. You ge
 | Whirlwind Charm | Attack while rolling to spin, slashing everything around you |
 | Phoenix Feather | Once per chapter, survive a killing blow at 1 HP and become untouchable for 2s |
 | Mirror Shield | Missiles you cut out of the air fly back as your own |
+| Vampire Fang | Every kill heals you for 3 HP |
+| Frost Rune | Every 4th hit freezes the foe solid for 1.2s |
+| Bramble Mail | Foes that hurt you take 25 damage back |
+| Hawk Familiar | A spirit hawk looses an arrow at the nearest foe every 2.5s |
+| Starfall Sigil | Combo finishers call a falling star down onto the cursor |
+| Blood Pact | While below 40% health, your attacks deal double damage |
+| Arcane Battery | Every kill cuts 1.5s off your spell's recharge |
+| Midas Coin | Foes you slay drop 50% more gold |
+| Cloud Boots | Gain a double jump |
+
+**When you hold every relic,** shrines, bosses and the merchant offer **blessings** instead, which can be taken any number of times: Blessing of Vigor (+20 max HP and a full heal), Blessing of Might (+15% damage), Dragon's Hoard (a pile of gold), Blessing of Haste (spells recharge 15% faster) and Blessing of Reach (+10% blade reach). If only one or two relics are left, the offer is topped up with blessings, so it always has three choices.
 
 ## Gold and the wandering merchant
 

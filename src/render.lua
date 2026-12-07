@@ -1368,24 +1368,201 @@ local function canister(g, x, y, t)
   g.line(x - 5, y - 2, x + 6, y - 2)
 end
 
--- a gilded amulet with a glowing gem
-local function relicIcon(g, x, y, t, s)
+-- Relic and blessing icons: a dark medallion with a gold rim and a glyph of its own for each id.
+local GLYPH = {}
+local function star5(g, x, y, r, mode)
+  local pts = {}
+  for k = 0, 9 do
+    local a = -pi / 2 + k * pi / 5
+    local rr = (k % 2 == 0) and r or r * 0.45
+    pts[#pts + 1], pts[#pts + 2] = x + cos(a) * rr, y + sin(a) * rr
+  end
+  g.polygon(mode or "fill", pts)
+end
+local function feather(g, x, y, k, c1, c2)
+  g.setColor(c1)
+  g.polygon("fill", x - 6 * k, y + 7 * k, x - 2 * k, y - 2 * k, x + 5 * k, y - 8 * k, x + 3 * k, y + 1 * k)
+  g.setColor(c2)
+  g.setLineWidth(1.2)
+  g.line(x - 7 * k, y + 8 * k, x + 4 * k, y - 6 * k)
+  g.setLineWidth(1)
+end
+GLYPH.roulette = function(g, x, y, k)
+  g.setColor(1, 0.8, 0.3); g.circle("fill", x, y, 7 * k)
+  g.setColor(0.6, 0.42, 0.12); g.circle("line", x, y, 5 * k)
+  g.setColor(0.45, 0.3, 0.08); star5(g, x, y, 3.5 * k)
+end
+GLYPH.echo = function(g, x, y, k)
+  g.setLineWidth(2.2)
+  g.setColor(0.55, 0.8, 1, 0.55); g.line(x - 4 * k, y + 7 * k, x + 7 * k, y - 6 * k)
+  g.setColor(0.9, 0.95, 1); g.line(x - 7 * k, y + 5 * k, x + 4 * k, y - 8 * k)
+  g.setColor(D.brass); g.line(x - 7 * k, y + 1 * k, x - 2 * k, y + 6 * k)
+  g.setLineWidth(1)
+end
+GLYPH.arc = function(g, x, y, k)
+  g.setColor(1, 0.92, 0.35)
+  g.polygon("fill", x + 2 * k, y - 8 * k, x - 4 * k, y + 1 * k, x, y + 1 * k, x - 2 * k, y + 8 * k, x + 4 * k, y - 1 * k, x, y - 1 * k)
+end
+GLYPH.thermal = function(g, x, y, k)
+  g.setColor(1, 0.45, 0.1); g.polygon("fill", x - 5 * k, y + 6 * k, x - 4 * k, y - 1 * k, x, y - 8 * k, x + 4 * k, y - 1 * k, x + 5 * k, y + 6 * k)
+  g.setColor(1, 0.85, 0.35); g.polygon("fill", x - 2.5 * k, y + 6 * k, x, y - 2 * k, x + 2.5 * k, y + 6 * k)
+end
+GLYPH.execute = function(g, x, y, k)
+  g.setColor(0.55, 0.38, 0.22); g.setLineWidth(2); g.line(x - 5 * k, y + 8 * k, x + 3 * k, y - 7 * k)
+  g.setColor(0.85, 0.85, 0.95); g.setLineWidth(2.5)
+  g.arc("line", "open", x - 2 * k, y - 4 * k, 6 * k, -pi * 0.95, -pi * 0.2)
+  g.setLineWidth(1)
+end
+GLYPH.mines = function(g, x, y, k)
+  g.setColor(0.8, 0.55, 1); g.setLineWidth(1.5)
+  g.circle("line", x, y, 7 * k)
+  g.polygon("line", x, y - 5 * k, x + 4 * k, y, x, y + 5 * k, x - 4 * k, y)
+  g.setLineWidth(1)
+end
+GLYPH.capacitor = function(g, x, y, k)
+  g.setColor(0.5, 0.55, 0.7); g.polygon("fill", x - 6 * k, y - 6 * k, x + 6 * k, y - 6 * k, x + 6 * k, y + 1 * k, x, y + 8 * k, x - 6 * k, y + 1 * k)
+  g.setColor(1, 0.92, 0.35); g.polygon("fill", x + 1 * k, y - 5 * k, x - 3 * k, y + 1 * k, x, y + 1 * k, x - 1 * k, y + 6 * k, x + 3 * k, y - 1 * k, x, y - 1 * k)
+end
+GLYPH.overpress = function(g, x, y, k)
+  g.setColor(0.7, 1, 0.92); g.setLineWidth(1.8)
+  g.arc("line", "open", x - 1 * k, y - 2 * k, 5 * k, pi * 0.9, pi * 2.2)
+  g.line(x - 7 * k, y + 2 * k, x + 6 * k, y + 2 * k)
+  g.line(x - 5 * k, y + 5.5 * k, x + 3 * k, y + 5.5 * k)
+  g.setLineWidth(1)
+end
+GLYPH.momentum = function(g, x, y, k) feather(g, x, y, k, {0.92, 0.95, 1}, {0.55, 0.7, 0.85}) end
+GLYPH.dynamo = function(g, x, y, k)
+  g.setColor(0.6, 0.5, 0.3); g.rectangle("fill", x - 4 * k, y - 8 * k, 8 * k, 2 * k)
+  g.rectangle("fill", x - 5 * k, y + 5 * k, 10 * k, 2 * k)
+  g.setColor(0.25, 0.22, 0.2); g.rectangle("line", x - 4 * k, y - 6 * k, 8 * k, 11 * k)
+  g.setColor(0.5, 0.85, 1); g.ellipse("fill", x, y, 2.5 * k, 4 * k)
+end
+GLYPH.deadman = function(g, x, y, k)
+  g.setColor(D.brass); g.setLineWidth(1.2); g.line(x - 5 * k, y - 8 * k, x, y - 3 * k, x + 5 * k, y - 8 * k); g.setLineWidth(1)
+  g.setColor(0.85, 0.15, 0.2); g.polygon("fill", x, y - 3 * k, x + 5 * k, y + 2 * k, x, y + 8 * k, x - 5 * k, y + 2 * k)
+  g.setColor(1, 0.6, 0.6); g.circle("fill", x - 1.5 * k, y + 1 * k, 1.2 * k)
+end
+GLYPH.spin = function(g, x, y, k)
+  g.setColor(0.8, 0.95, 1); g.setLineWidth(1.8)
+  local px, py = x, y
+  for i = 1, 14 do
+    local a = i * 0.55
+    local r = i * 0.55 * k
+    local nx, ny = x + cos(a) * r, y + sin(a) * r
+    g.line(px, py, nx, ny); px, py = nx, ny
+  end
+  g.setLineWidth(1)
+end
+GLYPH.heart = function(g, x, y, k) feather(g, x, y, k, {1, 0.45, 0.15}, {1, 0.85, 0.3}) end
+GLYPH.deflect = function(g, x, y, k)
+  g.setColor(0.75, 0.8, 0.9); g.circle("fill", x, y, 7 * k)
+  g.setColor(0.45, 0.5, 0.6); g.circle("line", x, y, 5 * k)
+  g.setColor(1, 1, 1); g.polygon("fill", x - 4 * k, y - 1 * k, x - 1 * k, y - 4 * k, x, y - 3 * k, x - 3 * k, y)
+end
+GLYPH.vampire = function(g, x, y, k)
+  g.setColor(0.95, 0.93, 0.88)
+  g.polygon("fill", x - 5 * k, y - 5 * k, x - 1 * k, y - 5 * k, x - 3 * k, y + 5 * k)
+  g.polygon("fill", x + 1 * k, y - 5 * k, x + 5 * k, y - 5 * k, x + 3 * k, y + 5 * k)
+  g.setColor(0.9, 0.1, 0.15); g.circle("fill", x + 3 * k, y + 7 * k, 1.5 * k)
+end
+GLYPH.frost = function(g, x, y, k)
+  g.setColor(0.75, 0.95, 1); g.setLineWidth(1.5)
+  for i = 0, 2 do
+    local a = i * pi / 3
+    g.line(x - cos(a) * 7 * k, y - sin(a) * 7 * k, x + cos(a) * 7 * k, y + sin(a) * 7 * k)
+  end
+  g.setLineWidth(1)
+  g.circle("fill", x, y, 1.6 * k)
+end
+GLYPH.thorns = function(g, x, y, k)
+  g.setColor(0.4, 0.7, 0.3); g.setLineWidth(1.8); g.circle("line", x, y, 5 * k); g.setLineWidth(1)
+  for i = 0, 5 do
+    local a = i * pi / 3
+    g.polygon("fill", x + cos(a - 0.3) * 5 * k, y + sin(a - 0.3) * 5 * k, x + cos(a) * 8.5 * k, y + sin(a) * 8.5 * k, x + cos(a + 0.3) * 5 * k, y + sin(a + 0.3) * 5 * k)
+  end
+end
+GLYPH.hawk = function(g, x, y, k)
+  g.setColor(0.7, 0.92, 1)
+  g.polygon("fill", x - 8 * k, y - 2 * k, x, y + 2 * k, x + 8 * k, y - 2 * k, x + 2 * k, y + 4 * k, x, y + 7 * k, x - 2 * k, y + 4 * k)
+  g.circle("fill", x, y - 1 * k, 2.2 * k)
+end
+GLYPH.starfall = function(g, x, y, k)
+  g.setColor(1, 0.85, 0.4, 0.6); g.setLineWidth(2); g.line(x - 7 * k, y - 7 * k, x - 1 * k, y - 1 * k); g.setLineWidth(1)
+  g.setColor(1, 0.95, 0.6); star5(g, x + 2 * k, y + 2 * k, 5.5 * k)
+end
+GLYPH.bloodpact = function(g, x, y, k)
+  g.setColor(0.85, 0.1, 0.15)
+  g.circle("fill", x, y + 2.5 * k, 5 * k)
+  g.polygon("fill", x - 4.6 * k, y + 1 * k, x, y - 8 * k, x + 4.6 * k, y + 1 * k)
+  g.setColor(1, 0.6, 0.6); g.circle("fill", x - 2 * k, y + 1 * k, 1.3 * k)
+end
+GLYPH.battery = function(g, x, y, k)
+  g.setColor(0.65, 0.45, 1); g.polygon("fill", x, y - 8 * k, x + 5 * k, y - 2 * k, x + 3 * k, y + 7 * k, x - 3 * k, y + 7 * k, x - 5 * k, y - 2 * k)
+  g.setColor(0.9, 0.85, 1); g.polygon("fill", x, y - 6 * k, x + 2 * k, y - 2 * k, x, y + 5 * k, x - 2 * k, y - 2 * k)
+end
+GLYPH.midas = function(g, x, y, k)
+  for i = 0, 2 do
+    g.setColor(0.65, 0.48, 0.15); g.ellipse("fill", x, y + 5 * k - i * 4 * k + 1, 6 * k, 2.4 * k)
+    g.setColor(1, 0.82, 0.32); g.ellipse("fill", x, y + 5 * k - i * 4 * k, 6 * k, 2.4 * k)
+  end
+end
+GLYPH.cloud = function(g, x, y, k)
+  g.setColor(0.95, 0.97, 1)
+  g.circle("fill", x - 3.5 * k, y + 1 * k, 3.5 * k); g.circle("fill", x + 3.5 * k, y + 1 * k, 3.5 * k); g.circle("fill", x, y - 2 * k, 4.5 * k)
+  g.rectangle("fill", x - 3.5 * k, y + 1 * k, 7 * k, 3.5 * k)
+  g.setColor(0.5, 0.65, 0.85); g.setLineWidth(1.2)
+  g.line(x - 4 * k, y + 7 * k, x - 6 * k, y + 9 * k); g.line(x + 2 * k, y + 7 * k, x, y + 9 * k); g.setLineWidth(1)
+end
+-- blessings
+GLYPH.vigor = function(g, x, y, k)
+  g.setColor(0.95, 0.25, 0.3)
+  g.circle("fill", x - 3 * k, y - 2 * k, 3.6 * k); g.circle("fill", x + 3 * k, y - 2 * k, 3.6 * k)
+  g.polygon("fill", x - 6.4 * k, y - 0.5 * k, x + 6.4 * k, y - 0.5 * k, x, y + 7 * k)
+end
+GLYPH.might = function(g, x, y, k)
+  g.setColor(0.9, 0.92, 0.98); g.setLineWidth(2.5); g.line(x, y - 8 * k, x, y + 3 * k)
+  g.setColor(D.brass); g.line(x - 5 * k, y + 3 * k, x + 5 * k, y + 3 * k); g.line(x, y + 3 * k, x, y + 7 * k)
+  g.setLineWidth(1)
+end
+GLYPH.fortune = GLYPH.midas
+GLYPH.haste = function(g, x, y, k)
+  g.setColor(D.brass); g.rectangle("fill", x - 5 * k, y - 8 * k, 10 * k, 2 * k); g.rectangle("fill", x - 5 * k, y + 6 * k, 10 * k, 2 * k)
+  g.setColor(0.8, 0.9, 1); g.polygon("fill", x - 4 * k, y - 6 * k, x + 4 * k, y - 6 * k, x, y, x + 4 * k, y + 6 * k, x - 4 * k, y + 6 * k, x, y)
+  g.setColor(1, 0.85, 0.4); g.polygon("fill", x - 2 * k, y + 6 * k, x + 2 * k, y + 6 * k, x, y + 2 * k)
+end
+GLYPH.reach = function(g, x, y, k)
+  g.setColor(0.8, 0.95, 1); g.setLineWidth(1.8)
+  g.line(x - 7 * k, y, x + 7 * k, y)
+  g.line(x + 7 * k, y, x + 3.5 * k, y - 3.5 * k); g.line(x + 7 * k, y, x + 3.5 * k, y + 3.5 * k)
+  g.line(x - 7 * k, y, x - 3.5 * k, y - 3.5 * k); g.line(x - 7 * k, y, x - 3.5 * k, y + 3.5 * k)
+  g.setLineWidth(1)
+end
+
+local function relicIcon(g, x, y, t, s, id)
   s = s or 1
-  g.setColor(0.15, 0.12, 0.22)
+  local boon = id and D.boonById[id]
+  g.setColor(0.13, 0.11, 0.2)
   g.circle("fill", x, y, 11 * s)
-  g.setColor(BRASS)
+  g.setColor(boon and {0.6, 0.85, 1} or BRASS)
   g.setLineWidth(2)
   g.circle("line", x, y, 11 * s)
   g.setLineWidth(1)
-  for k = 0, 3 do
-    local a = k * pi / 2 + t * 0.6
-    local ax, ay = x + cos(a) * 13 * s, y + sin(a) * 13 * s
-    g.polygon("fill", ax, ay - 3, ax + 3, ay, ax, ay + 3, ax - 3, ay)
+  local glyph = id and GLYPH[id]
+  if glyph then
+    glyph(g, x, y, s * 0.95)
+  else
+    -- a generic gem (an offer still to be revealed, e.g. above a shrine)
+    for k = 0, 3 do
+      local a = k * pi / 2 + t * 0.6
+      local ax, ay = x + cos(a) * 13 * s, y + sin(a) * 13 * s
+      g.setColor(BRASS)
+      g.polygon("fill", ax, ay - 3, ax + 3, ay, ax, ay + 3, ax - 3, ay)
+    end
+    g.setColor(0.6, 0.45, 1, 0.75 + 0.25 * sin(t * 5))
+    g.polygon("fill", x, y - 6 * s, x + 4.5 * s, y, x, y + 6 * s, x - 4.5 * s, y)
+    g.setColor(1, 1, 1, 0.8)
+    g.circle("fill", x - 1.2 * s, y - 2 * s, 1.2 * s)
   end
-  g.setColor(0.6, 0.45, 1, 0.75 + 0.25 * sin(t * 5))
-  g.polygon("fill", x, y - 6 * s, x + 4.5 * s, y, x, y + 6 * s, x - 4.5 * s, y)
-  g.setColor(1, 1, 1, 0.8)
-  g.circle("fill", x - 1.2 * s, y - 2 * s, 1.2 * s)
 end
 Game.relicIcon = relicIcon
 
@@ -1445,7 +1622,7 @@ function Game:drawShrinesAndPickups()
         canister(g, x, y, t)
         label = "Spell: " .. D.skills[pk.item].name
       elseif pk.kind == "relic" then
-        relicIcon(g, x, y, t)
+        relicIcon(g, x, y, t, 1.1, pk.item)
         label = D.relicById[pk.item] and D.relicById[pk.item].name
       elseif pk.kind == "gold" then
         -- a little heap of gold coins
@@ -1603,6 +1780,24 @@ function Game:draw()
       g.setLineWidth(1)
     elseif bd.shock then
       -- drawn by its explosion ring
+    elseif bd.star then
+      local a = U.atan2(b.vy, b.vx)
+      for k = 1, 6 do
+        g.setColor(1, 0.9, 0.5, 0.5 - k * 0.07)
+        g.circle("fill", b.x - cos(a) * k * 10, b.y - sin(a) * k * 10, b.size * (1 - k * 0.12))
+      end
+      g.setBlendMode("add")
+      g.setColor(0.35, 0.3, 0.12)
+      g.circle("fill", b.x, b.y, b.size * 3)
+      g.setBlendMode("alpha")
+      g.setColor(1, 0.97, 0.75)
+      local pts = {}
+      for k = 0, 9 do
+        local aa = self.time * 6 + k * pi / 5
+        local rr = (k % 2 == 0) and b.size * 1.3 or b.size * 0.55
+        pts[#pts + 1], pts[#pts + 2] = b.x + cos(aa) * rr, b.y + sin(aa) * rr
+      end
+      g.polygon("fill", pts)
     elseif bd.arrow then
       local a = U.atan2(b.vy, b.vx)
       local ca, sa = cos(a), sin(a)
@@ -1845,25 +2040,66 @@ function Game:drawHUD()
     g.polygon(lit and "fill" or "line", qx, qy - 4, qx + 4, qy, qx, qy + 4, qx - 4, qy)
   end
 
-  -- relics: a slim row just above the plate
-  if #p.relicList > 0 then
+  -- relics: a row of icons just above the plate; hover one to read what it does
+  local hoverRelic
+  if #p.relicList > 0 or (p.blessings or 0) > 0 then
     local n = #p.relicList
-    local rw = math.min(SW - 40, 16 + n * 62)
-    panel(px0, py0 - 38, rw, 32, 0.9)
-    g.setFont(Fonts.tiny)
+    local step, size = 30, 0.95
+    local perRow = math.floor((SW - 60) / step)
+    local rows = math.max(1, math.ceil(n / perRow))
+    local rw = 14 + math.min(n, perRow) * step + ((p.blessings or 0) > 0 and 46 or 0)
+    local rh = 8 + rows * 30
+    local ry0 = py0 - rh - 6
+    panel(px0, ry0, rw, rh, 0.9)
+    local mx, my = love.mouse.getPosition()
     for i, id in ipairs(p.relicList) do
-      local r = D.relicById[id]
-      local x = px0 + 10 + (i - 1) * 62
-      if x + 56 > px0 + rw then break end
+      local col = (i - 1) % perRow
+      local row = math.floor((i - 1) / perRow)
+      local x, y = px0 + 22 + col * step, ry0 + 19 + row * 30
       local spent = (id == "heart" and p.heartUsed)
-      g.setColor(spent and {0.3, 0.3, 0.3} or {0.7, 0.5, 1})
-      g.polygon("fill", x + 6, py0 - 27, x + 10, py0 - 22, x + 6, py0 - 17, x + 2, py0 - 22)
-      g.setColor(spent and {0.45, 0.45, 0.45} or PAPER)
-      local label = r.short
-      if id == "roulette" then label = label .. " " .. (4 - p.swingCount % 4) end
-      if id == "dynamo" then label = label .. " " .. (p.barrier and "*" or (p.killCharge .. "/8")) end
-      g.print(label, x + 14, py0 - 31)
+      relicIcon(g, x, y, self.time, size, id)
+      if spent then
+        g.setColor(0.05, 0.05, 0.08, 0.65)
+        g.circle("fill", x, y, 11 * size)
+      end
+      local badge
+      if id == "roulette" then badge = tostring(4 - p.swingCount % 4) end
+      if id == "dynamo" then badge = p.barrier and "*" or tostring(p.killCharge) end
+      if id == "hawk" then badge = nil end
+      if badge then
+        g.setFont(Fonts.tiny)
+        g.setColor(0, 0, 0, 0.8)
+        g.circle("fill", x + 9, y + 9, 7)
+        g.setColor(PAPER)
+        g.printf(badge, x + 2, y + 1, 14, "center")
+      end
+      if math.abs(mx - x) < 13 and math.abs(my - y) < 13 then hoverRelic = {id = id, x = x, y = ry0} end
     end
+    if (p.blessings or 0) > 0 then
+      local x, y = px0 + 22 + math.min(n, perRow) * step + 6, ry0 + 19
+      relicIcon(g, x, y, self.time, size, "vigor")
+      g.setFont(Fonts.tiny)
+      g.setColor(PAPER)
+      g.print("x" .. p.blessings, x + 13, y - 8)
+      if math.abs(mx - x) < 13 and math.abs(my - y) < 13 then hoverRelic = {boons = true, x = x, y = ry0} end
+    end
+  end
+  if hoverRelic then
+    local r = hoverRelic.boons and {name = "Blessings", desc = "Blessings taken once every relic was claimed: " .. (p.blessings or 0) .. "."}
+      or D.relicById[hoverRelic.id]
+    local tw = 300
+    g.setFont(Fonts.tiny)
+    local _, lines = Fonts.tiny:getWrap(r.desc, tw - 20)
+    local th = 34 + #lines * Fonts.tiny:getHeight()
+    local tx = U.clamp(hoverRelic.x - 20, 10, SW - tw - 10)
+    local ty = hoverRelic.y - th - 6
+    panel(tx, ty, tw, th, 0.97)
+    g.setFont(Fonts.cinzel)
+    g.setColor(D.sodium)
+    g.print(r.name, tx + 12, ty + 6)
+    g.setFont(Fonts.tiny)
+    g.setColor(PAPER)
+    g.printf(r.desc, tx + 12, ty + 30, tw - 24, "left")
   end
 
   -- co-op allies: small plates beside yours
@@ -1956,7 +2192,7 @@ function Game:drawHUD()
       local hot = mx >= x and mx <= x + w3 and my >= y and my <= y + h
       panel(x, y - (hot and 6 or 0), w3, h)
       y = y - (hot and 6 or 0)
-      relicIcon(g, x + w3 / 2, y + 34, self.time, 1)
+      relicIcon(g, x + w3 / 2, y + 34, self.time, 1.6, perk.id)
       g.setFont(Fonts.cinzel)
       g.setColor(hot and D.sodium or PAPER)
       g.printf(perk.name:upper(), x + 10, y + 58, w3 - 20, "center")
@@ -1981,7 +2217,7 @@ function Game:drawHUD()
     g.setColor(PAPER)
     g.printf("You're carrying " .. self.me.coins .. " " .. D.currency, 0, 184, SW, "center")
     local mx, my = love.mouse.getPosition()
-    local kindCol = {blade = {0.75, 0.78, 0.86}, gadget = {0.55, 0.4, 0.95}, relic = {0.7, 0.5, 1}, ration = {0.86, 0.2, 0.25}, plate = {0.55, 0.85, 1}}
+    local kindCol = {blade = {0.75, 0.78, 0.86}, gadget = {0.55, 0.4, 0.95}, relic = {0.7, 0.5, 1}, boon = {0.6, 0.85, 1}, ration = {0.86, 0.2, 0.25}, plate = {0.55, 0.85, 1}}
     for i, it in ipairs(self.shop.items) do
       local x, y, w3, h = self:shopCardRect(i)
       local hot = not it.sold and mx >= x and mx <= x + w3 and my >= y and my <= y + h
@@ -1991,10 +2227,13 @@ function Game:drawHUD()
       local kc = kindCol[it.kind] or PAPER
       g.setColor(kc[1], kc[2], kc[3], it.sold and 0.4 or 1)
       g.rectangle("fill", x + 10, y + 10, 5, h - 20, 2, 2)
+      local hasIcon = it.kind == "relic" or it.kind == "boon"
+      local tw3 = w3 - 34 - (hasIcon and 30 or 0)
+      if hasIcon then relicIcon(g, x + w3 - 24, y + 22, self.time, 1, it.item) end
       g.setFont(Fonts.cinzel)
       g.setColor(hot and D.sodium or PAPER)
-      g.printf(it.name:upper(), x + 24, y + 10, w3 - 34, "left")
-      local _, lines = Fonts.cinzel:getWrap(it.name:upper(), w3 - 34)
+      g.printf(it.name:upper(), x + 24, y + 10, tw3, "left")
+      local _, lines = Fonts.cinzel:getWrap(it.name:upper(), tw3)
       g.setFont(Fonts.tiny)
       g.setColor(0.75, 0.74, 0.7, it.sold and 0.5 or 1)
       g.printf(it.desc or "", x + 24, y + 16 + #lines * Fonts.cinzel:getHeight(), w3 - 34, "left")
